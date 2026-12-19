@@ -32,6 +32,7 @@ Skills come in two sets, installed together: **own** skills, written here, and
 ```
 neo/
 ├── AGENTS.md         # directives for AI coding agents working on this repo
+├── EXTERNALS.md      # versions of the vendored assets — generated, never edited
 ├── Makefile          # `make sync-add` — install the skills and hooks; `make test`
 ├── .github/
 │   ├── repo-settings/  # GitHub repo configuration as code (export / apply)
@@ -40,7 +41,7 @@ neo/
 │   ├── hooks-config.sh
 │   ├── no-ai-attribution-on-commit/
 │   └── no-secrets-on-commit/
-├── scripts/          # helpers shared by CI and installs (pinned gitleaks installer)
+├── scripts/          # externals.py (versions report), pinned gitleaks installer
 └── skills/
     ├── skills-link.sh  # installs the union of own + external
     ├── own/            # skills written here
@@ -54,7 +55,10 @@ neo/
     │   ├── neo-session-handover/
     │   └── neo-session-takeover/
     └── external/       # skills vendored from elsewhere — never edit by hand
+        ├── skills-lock.json  # source and pinned revision of each one
         └── .agents/skills/
+            ├── archify/
+            ├── archify-pr/
             └── pr-writer/
 ```
 
@@ -76,9 +80,14 @@ neo/
 
 #### External skills (`skills/external/`)
 
-| Skill                          | Source                                                    | What it does |
-| ------------------------------ | --------------------------------------------------------- | ------------ |
-| `pr-writer`                    | [getsentry/skills](https://github.com/getsentry/skills)   | Creates and updates GitHub pull requests (via the `gh` CLI) with consistent titles, descriptions, and issue references. |
+Vendored copies of skills maintained elsewhere. Their current versions are in
+[EXTERNALS.md](EXTERNALS.md).
+
+| Skill        | Source                                                  | What it does |
+| ------------ | ------------------------------------------------------- | ------------ |
+| `archify`    | [archify.si](https://archify.si)                        | Turns requirements, Mermaid or code into architecture, workflow, sequence, data-flow, lifecycle, ERD, class, tree, timeline or waterfall diagrams, as standalone HTML with image, SVG and video export. |
+| `archify-pr` | [archify.si](https://archify.si)                        | Explains branch changes, diffs and pull requests with architecture, workflow, sequence, ERD or lifecycle diagrams. Requires `archify`. |
+| `pr-writer`  | [getsentry/skills](https://github.com/getsentry/skills) | Creates and updates GitHub pull requests (via the `gh` CLI) with consistent titles, descriptions, and issue references. |
 
 ### Hooks catalog
 
@@ -233,13 +242,46 @@ for the registration to take effect. Two agent-specific notes:
   plugins, skills, and other configs" in its settings). With that import on,
   each guard runs twice — harmless, but you can turn the import off.
 
+### External assets and their versions
+
+External skills are added and updated with the [`skills`](https://github.com/vercel-labs/skills)
+CLI, run from `skills/external/` so that it writes there and nowhere else. The
+copies are committed, so an install needs neither Node nor the network:
+
+```bash
+cd skills/external
+npx skills@1.11.0 add <source> --skill <name> -p -a codex -y   # add
+npx skills@1.11.0 update -p -y                                  # update
+cd ../.. && make externals                                       # refresh EXTERNALS.md
+```
+
+`skills-lock.json` pins each skill to a commit or a content digest. Never edit
+a vendored file by hand: it would no longer match its pinned hash and would be
+overwritten by the next update. The pre-commit formatting hooks skip
+`skills/external/` for the same reason; gitleaks still scans it.
+
+Two views of the versions:
+
+```bash
+cat EXTERNALS.md   # what the repository holds — also readable on GitHub
+make versions      # the repository against what each agent has installed
+```
+
+`make versions` flags, for each agent, an asset that is `MISSING` or installed
+`OUTSIDE NEO` (a real copy that the installer will not overwrite), and whether
+that copy `DIFFERS` from the repository's. The version is read from the asset's
+own files; one that declares none is identified by its pinned commit instead of
+an invented number. `make externals-check` — part of `make test` — fails when
+`EXTERNALS.md` was edited by hand or a vendored copy is not locked.
+
 ### Run the tests
 
 ```bash
 make test
 ```
 
-It runs every `*tests.sh` suite (skills installer, hooks, scripts). The suites
+It runs every `*tests.sh` suite (skills installer, hooks, scripts, externals
+report). The suites
 only touch throwaway directories — never your real `~/.claude` or
 `~/.agents` — and also run in CI on Linux and macOS for every pull request.
 

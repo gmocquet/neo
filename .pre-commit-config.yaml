@@ -1,3 +1,7 @@
+# Vendored assets are kept byte-identical to their upstream, so the formatting
+# hooks skip them; gitleaks still scans everything.
+exclude: ^(skills|plugins)/external/
+
 repos:
   # gitleaks scans the staged changes for secrets on every commit — the
   # contributor-facing counterpart of the no-secrets-on-commit agent guardrail.

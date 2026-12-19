@@ -7,6 +7,8 @@
 # Symlinks keep the install in sync with this repo: `git pull` updates every
 # linked skill in place.
 
+EXTERNALS := uv run --quiet --project $(CURDIR) python $(CURDIR)/scripts/externals.py
+
 REPO       ?= gmocquet/neo
 REPO_SETTINGS := uv run --project $(CURDIR)/.github/repo-settings $(CURDIR)/.github/repo-settings/scripts/repo_settings.py
 REPO_SETTINGS_SECRET := REPO_SETTINGS_TOKEN
@@ -24,7 +26,7 @@ REPO_SETTINGS_TOKEN_NAME := ci-gh-pat-token-$(REPO_NAME)
 REPO_SETTINGS_TOKEN_URL := https://github.com/settings/personal-access-tokens/new?name=$(REPO_SETTINGS_TOKEN_NAME)&description=$(REPO_SETTINGS_TOKEN_DESC)&target_name=$(REPO_OWNER)&expires_in=none&administration=write
 
 .DEFAULT_GOAL := help
-.PHONY: help init test sync-add sync-remove skills-link skills-unlink hooks-add hooks-remove pre-commit-install repo-settings-export repo-settings-validate repo-settings-diff repo-settings-apply repo-settings-token-set repo-settings-token-status repo-settings-token-delete
+.PHONY: help init test sync-add sync-remove skills-link skills-unlink hooks-add hooks-remove externals externals-check versions pre-commit-install repo-settings-export repo-settings-validate repo-settings-diff repo-settings-apply repo-settings-token-set repo-settings-token-status repo-settings-token-delete
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  %-24s %s\n", $$1, $$2}'
@@ -57,6 +59,15 @@ hooks-add: ## Register this repo's hooks for Claude Code, Codex and Cursor (jq m
 
 hooks-remove: ## Unregister this repo's hooks from the three agents (other hooks and keys preserved)
 	@"$(CURDIR)/hooks/hooks-config.sh" remove
+
+externals: ## Regenerate EXTERNALS.md (versions of the vendored assets) from the lock files
+	@$(EXTERNALS) generate
+
+externals-check: ## Fail when EXTERNALS.md or the vendored copies are out of date
+	@$(EXTERNALS) check
+
+versions: ## Compare the external assets of this repo with what each agent has installed
+	@$(EXTERNALS) versions
 
 pre-commit-install: ## Install the pre-commit, commit-msg, and pre-push git hooks using the project's pinned pre-commit
 	@command -v uv >/dev/null 2>&1 || { echo "uv not found — install it first (e.g. brew install uv)"; exit 1; }
