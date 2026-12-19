@@ -25,8 +25,12 @@ REPO_SETTINGS_TOKEN_DESC := CI%20token%20for%20the%20neo%20repository%2C%20the%2
 REPO_SETTINGS_TOKEN_NAME := ci-gh-pat-token-$(REPO_NAME)
 REPO_SETTINGS_TOKEN_URL := https://github.com/settings/personal-access-tokens/new?name=$(REPO_SETTINGS_TOKEN_NAME)&description=$(REPO_SETTINGS_TOKEN_DESC)&target_name=$(REPO_OWNER)&expires_in=none&administration=write
 
+SKILLS_CLI := npx --yes skills@1.11.0
+UPDATE_TOKEN_SECRET := NEO_UPDATE_TOKEN
+UPDATE_TOKEN_URL := https://github.com/settings/personal-access-tokens/new?name=ci-gh-pat-update-$(REPO_NAME)&description=Lets%20the%20external-update%20workflow%20of%20$(REPO_NAME)%20open%20and%20merge%20its%20weekly%20update%20pull%20request.&target_name=$(REPO_OWNER)&expires_in=none&contents=write&pull_requests=write
+
 .DEFAULT_GOAL := help
-.PHONY: help init test sync-add sync-remove skills-link skills-unlink hooks-add hooks-remove plugins-add plugins-remove plugins-update externals externals-check versions pre-commit-install repo-settings-export repo-settings-validate repo-settings-diff repo-settings-apply repo-settings-token-set repo-settings-token-status repo-settings-token-delete
+.PHONY: help init test sync-add sync-remove skills-link skills-unlink hooks-add hooks-remove plugins-add plugins-remove plugins-update externals externals-check externals-update externals-token-set externals-token-delete versions pre-commit-install repo-settings-export repo-settings-validate repo-settings-diff repo-settings-apply repo-settings-token-set repo-settings-token-status repo-settings-token-delete
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  %-24s %s\n", $$1, $$2}'
@@ -71,6 +75,25 @@ plugins-update: ## Vendor the latest stable release of every plugin, then regene
 
 externals: ## Regenerate EXTERNALS.md and the plugin marketplaces from the lock files
 	@$(EXTERNALS) generate
+
+externals-update: ## Update every external skill and plugin to its latest upstream version, then regenerate the derived files
+	@cd "$(CURDIR)/skills/external" && $(SKILLS_CLI) update -p -y
+	@$(EXTERNALS) update-plugins
+
+externals-token-set: ## Open the pre-filled PAT page, then store the token as NEO_UPDATE_TOKEN (lets the weekly update merge itself)
+	@echo "This token lets the external-update workflow open its pull request as you and merge it"
+	@echo "once the checks pass. Scope: Contents and Pull requests read/write on $(REPO) only."
+	@echo "On the page, set Repository access -> Only select repositories -> $(REPO), then Generate token."
+	@if command -v open >/dev/null 2>&1; then open "$(UPDATE_TOKEN_URL)"; \
+		elif command -v xdg-open >/dev/null 2>&1; then xdg-open "$(UPDATE_TOKEN_URL)"; \
+		else echo "Open this URL: $(UPDATE_TOKEN_URL)"; fi
+	@printf "Press Enter once the token is generated and copied... "; read -r _
+	@echo "Paste the token when prompted (input is masked):"
+	@gh secret set $(UPDATE_TOKEN_SECRET) --repo $(REPO)
+
+externals-token-delete: ## Delete the NEO_UPDATE_TOKEN secret (the weekly update goes back to waiting for a manual merge)
+	@gh secret delete $(UPDATE_TOKEN_SECRET) --repo $(REPO)
+	@echo "Secret deleted. Revoke the token itself at https://github.com/settings/personal-access-tokens"
 
 externals-check: ## Fail when a generated file or a vendored copy is out of date
 	@$(EXTERNALS) check

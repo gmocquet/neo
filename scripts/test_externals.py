@@ -122,6 +122,54 @@ class ReportTest(ExternalsTestCase):
         self.assertIn("from-git: declared", " ".join(externals.drift(self.root)))
 
 
+class ChangesTest(ExternalsTestCase):
+    def snapshot(self) -> list[dict]:
+        return [externals.asdict(item) for item in externals.collect(self.root)]
+
+    def test_a_new_version_is_announced(self):
+        before = self.snapshot()
+        package = self.root / externals.SKILLS_DIR / "from-site/package.json"
+        package.write_text(json.dumps({"version": "3.5.0"}))
+        body = externals.describe_changes(before, externals.collect(self.root))
+        self.assertIn("- `from-site` 3.4.0 → 3.5.0", body)
+        self.assertNotIn("from-git", body)
+
+    def test_an_asset_without_a_version_is_announced_by_its_commit(self):
+        before = self.snapshot()
+        lock = json.loads((self.root / externals.SKILLS_LOCK).read_text())
+        lock["skills"]["from-git"]["commit"] = "1234567890abcdef1234567890abcdef12345678"
+        (self.root / externals.SKILLS_LOCK).write_text(json.dumps(lock))
+        body = externals.describe_changes(before, externals.collect(self.root))
+        self.assertIn(f"- `from-git` {COMMIT[:7]} → 1234567", body)
+
+    def test_a_new_revision_of_the_same_version_is_announced(self):
+        before = self.snapshot()
+        lock = json.loads((self.root / externals.SKILLS_LOCK).read_text())
+        lock["skills"]["from-site"]["wellKnownDigest"] = "sha256:" + "0" * 64
+        (self.root / externals.SKILLS_LOCK).write_text(json.dumps(lock))
+        body = externals.describe_changes(before, externals.collect(self.root))
+        self.assertIn("- `from-site` 3.4.0, new revision `sha256:000000000000`", body)
+
+    def test_additions_and_removals_are_announced(self):
+        before = [item for item in self.snapshot() if item["name"] != "from-site"]
+        before.append({**before[0], "name": "gone"})
+        body = externals.describe_changes(before, externals.collect(self.root))
+        self.assertIn("- `from-site` added at 3.4.0", body)
+        self.assertIn("- `gone` removed", body)
+
+    def test_no_change_says_so(self):
+        body = externals.describe_changes(self.snapshot(), externals.collect(self.root))
+        self.assertIn("No version changed", body)
+
+    def test_the_command_reads_a_list_snapshot(self):
+        snapshot = self.root / "before.json"
+        snapshot.write_text(json.dumps(self.snapshot()))
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            self.assertEqual(externals.main(["changes", str(snapshot)], root=self.root), 0)
+        self.assertIn("No version changed", output.getvalue())
+
+
 class VersionsTest(ExternalsTestCase):
     def state(self, name: str, version: str) -> str:
         return externals.installed_state(

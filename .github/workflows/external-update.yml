@@ -1,0 +1,100 @@
+name: external-update
+
+# Looks for new versions of the vendored skills and plugins every Thursday at
+# 02:00 UTC — 03:00 in Paris in winter, 04:00 in summer — and on demand, then
+# opens a pull request with the update.
+#
+# Two modes, depending on the NEO_UPDATE_TOKEN secret (see the README):
+#   - without it, the pull request is opened by the built-in token and waits
+#     for a manual merge. Such a pull request does not trigger the workflows
+#     on its own, so the checks are dispatched here;
+#   - with it (a fine-grained PAT with Contents and Pull requests read/write),
+#     the pull request is opened as its owner, the checks run normally, and
+#     the pull request is merged once they pass.
+#
+# The update steps run third-party tooling and never see a token: the checkout
+# does not persist its credentials and only the publishing steps receive one.
+
+on:
+  schedule:
+    - cron: "0 2 * * 4"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+
+concurrency:
+  group: external-update
+
+env:
+  BRANCH: chore/external-update
+  HAS_UPDATE_TOKEN: ${{ secrets.NEO_UPDATE_TOKEN != '' }}
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 24
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: Install the pinned gitleaks
+        run: |
+          scripts/install-gitleaks.sh "$HOME/.local/bin"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Record the versions before the update
+        run: uv run --quiet python scripts/externals.py list > "$RUNNER_TEMP/before.json"
+      - name: Update the external skills and plugins
+        run: make externals-update
+      - name: Scan the vendored assets for secrets
+        run: |
+          gitleaks dir --redact --no-banner skills/external
+          gitleaks dir --redact --no-banner plugins/external
+      - name: Describe the update
+        run: uv run --quiet python scripts/externals.py changes "$RUNNER_TEMP/before.json" > "$RUNNER_TEMP/body.md"
+      - name: Open the pull request
+        id: pr
+        uses: peter-evans/create-pull-request@v8.1.4
+        with:
+          token: ${{ secrets.NEO_UPDATE_TOKEN || github.token }}
+          branch: ${{ env.BRANCH }}
+          delete-branch: true
+          title: "chore(externals): update the external assets"
+          commit-message: "chore(externals): update the external assets"
+          body-path: ${{ runner.temp }}/body.md
+          add-paths: |
+            skills/external
+            plugins/external
+            plugins/plugins.json
+            EXTERNALS.md
+            .claude-plugin/marketplace.json
+            .agents/plugins/marketplace.json
+            .cursor-plugin/marketplace.json
+      - name: Dispatch the checks the built-in token cannot trigger
+        if: steps.pr.outputs.pull-request-number && env.HAS_UPDATE_TOKEN != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh workflow run pre-commit.yml --repo "$GITHUB_REPOSITORY" --ref "$BRANCH"
+          gh workflow run tests.yml --repo "$GITHUB_REPOSITORY" --ref "$BRANCH"
+      - name: Merge once the checks pass
+        if: steps.pr.outputs.pull-request-number && env.HAS_UPDATE_TOKEN == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.NEO_UPDATE_TOKEN }}
+          PR: ${{ steps.pr.outputs.pull-request-number }}
+        run: |
+          unexpected="$(gh pr diff "$PR" --repo "$GITHUB_REPOSITORY" --name-only \
+            | grep -vE '^(skills/external/|plugins/external/|plugins/plugins\.json$|EXTERNALS\.md$|\.claude-plugin/marketplace\.json$|\.agents/plugins/marketplace\.json$|\.cursor-plugin/marketplace\.json$)' || true)"
+          if [ -n "$unexpected" ]; then
+            echo "::warning::The pull request touches files outside the external assets — left open for a manual merge."
+            echo "$unexpected"
+            exit 0
+          fi
+          sleep 60
+          gh pr checks "$PR" --repo "$GITHUB_REPOSITORY" --watch --fail-fast --interval 20
+          gh pr merge "$PR" --repo "$GITHUB_REPOSITORY" --squash --admin --delete-branch

@@ -300,8 +300,8 @@ copies are committed, so an install needs neither Node nor the network:
 ```bash
 cd skills/external
 npx skills@1.11.0 add <source> --skill <name> -p -a codex -y   # add
-npx skills@1.11.0 update -p -y                                  # update
 cd ../.. && make externals                                       # refresh EXTERNALS.md
+make externals-update                                            # update everything, skills and plugins
 ```
 
 `skills-lock.json` pins each skill to a commit or a content digest. Never edit
@@ -322,6 +322,43 @@ that copy `DIFFERS` from the repository's. The version is read from the asset's
 own files; one that declares none is identified by its pinned commit instead of
 an invented number. `make externals-check` — part of `make test` — fails when
 `EXTERNALS.md` was edited by hand or a vendored copy is not locked.
+
+### Automatic updates
+
+`make externals-update` brings every external skill and plugin to its latest
+upstream version and regenerates the derived files. The `external-update`
+workflow runs it **every Thursday at 02:00 UTC** (03:00 in Paris in winter,
+04:00 in summer) and on demand from the Actions tab, scans the result with
+gitleaks, and opens a pull request listing the version changes — for example
+`archify 3.4.0 → 3.5.0`. Nothing happens when nothing changed.
+
+What comes next depends on the `NEO_UPDATE_TOKEN` repository secret:
+
+| `NEO_UPDATE_TOKEN` | Who opens the pull request | Checks                         | Merge                                  |
+| ------------------ | -------------------------- | ------------------------------ | -------------------------------------- |
+| not set            | the built-in Actions token | dispatched by the workflow     | manual                                 |
+| set                | you, through the token     | triggered by the pull request  | automatic, once the checks have passed |
+
+Without the secret, the repository setting *Settings → Actions → General →
+Allow GitHub Actions to create and approve pull requests* must be on, or the
+workflow cannot open its pull request.
+
+With the secret the update merges itself: `main` requires an approval that a
+pull request author cannot give, so the workflow merges as you, with the bypass
+your role already has. The token is a fine-grained PAT limited to this
+repository, with **Contents** and **Pull requests** read/write:
+
+```bash
+make externals-token-set     # open the pre-filled PAT page, then store the secret
+make externals-token-delete  # go back to manual merges
+```
+
+An automatic merge means third-party code — scripts, hooks, MCP servers — lands
+on `main` with no human review; the remaining controls are the pinned
+revisions, gitleaks, the test suites and the trust placed in each publisher.
+The pull request stays as the trace, the merge is refused if it touches
+anything but the vendored trees and generated files, and reverting it undoes
+the update. Nothing reaches a machine until `main` is pulled there.
 
 ### Run the tests
 
