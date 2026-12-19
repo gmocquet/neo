@@ -1,25 +1,46 @@
 #!/usr/bin/env bash
-# Register/unregister this repository's hooks in the user's Claude Code settings.
+# Register/unregister this repository's hooks in the user-level configuration
+# of Claude Code, Codex and Cursor.
 #
 # Usage: hooks-config.sh add|remove
 #
 # Each hooks/<name>/hook.json declares one hook: {event, matcher, hook}, where
 # "{{HOOK_DIR}}" inside the hook definition expands to the hook's absolute
 # directory. Only entries whose command points into this repository are ever
-# added or removed — the rest of the settings file is left untouched.
+# added or removed — the rest of each file is left untouched.
 #
-# The target file defaults to ~/.claude/settings.json and can be overridden
-# with CLAUDE_SETTINGS_FILE (used by the tests).
+# Target files, each overridable (used by the tests):
+#   Claude Code  ~/.claude/settings.json  CLAUDE_SETTINGS_FILE
+#   Codex        ~/.codex/hooks.json      CODEX_HOOKS_FILE (or CODEX_HOME)
+#   Cursor       ~/.cursor/hooks.json     CURSOR_HOOKS_FILE
+#
+# Claude Code and Codex share one layout: event -> matcher groups -> hooks.
+# Cursor uses a flat list of entries per event, camelCase event names, and
+# calls the shell tool "Shell" where the other two say "Bash".
 
 set -euo pipefail
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-SETTINGS_FILE=${CLAUDE_SETTINGS_FILE:-$HOME/.claude/settings.json}
+AGENTS=(claude codex cursor)
+AGENT=
+SETTINGS_FILE=
+
+settings_file_for() { # $1 = agent
+  case "$1" in
+    claude) echo "${CLAUDE_SETTINGS_FILE:-$HOME/.claude/settings.json}" ;;
+    codex) echo "${CODEX_HOOKS_FILE:-${CODEX_HOME:-$HOME/.codex}/hooks.json}" ;;
+    cursor) echo "${CURSOR_HOOKS_FILE:-$HOME/.cursor/hooks.json}" ;;
+  esac
+}
 
 ensure_settings_file() {
   if [[ ! -f "$SETTINGS_FILE" ]]; then
     mkdir -p "$(dirname "$SETTINGS_FILE")"
-    echo '{}' > "$SETTINGS_FILE"
+    if [[ "$AGENT" == cursor ]]; then
+      echo '{"version": 1, "hooks": {}}' > "$SETTINGS_FILE"
+    else
+      echo '{}' > "$SETTINGS_FILE"
+    fi
     echo "CREATE  $SETTINGS_FILE"
   fi
   if ! jq empty "$SETTINGS_FILE" 2>/dev/null; then
@@ -42,42 +63,77 @@ resolve_hook() { # $1 = hook.json path; prints the hook definition with {{HOOK_D
     '.hook | walk(if type == "string" then gsub("\\{\\{HOOK_DIR\\}\\}"; $dir) else . end)' "$meta"
 }
 
+event_for() { # $1 = event as declared in hook.json
+  if [[ "$AGENT" == cursor ]]; then
+    awk '{print tolower(substr($0, 1, 1)) substr($0, 2)}' <<<"$1"
+  else
+    echo "$1"
+  fi
+}
+
+matcher_for() { # $1 = matcher as declared in hook.json
+  if [[ "$AGENT" == cursor ]]; then
+    sed 's/Bash/Shell/g' <<<"$1"
+  else
+    echo "$1"
+  fi
+}
+
 add_hook() { # $1 = hook.json path
   local meta=$1 event matcher hookdef cmd result
-  event=$(jq -re '.event' "$meta")
-  matcher=$(jq -re '.matcher' "$meta")
+  event=$(event_for "$(jq -re '.event' "$meta")")
+  matcher=$(matcher_for "$(jq -re '.matcher' "$meta")")
   hookdef=$(resolve_hook "$meta")
   cmd=$(jq -r '.command' <<<"$hookdef")
-  result=$(jq --arg event "$event" --arg matcher "$matcher" --arg cmd "$cmd" --argjson hookdef "$hookdef" '
-    .hooks //= {}
-    | .hooks[$event] //= []
-    | if any(.hooks[$event][]; .matcher == $matcher) then
-        .hooks[$event] |= map(
-          if .matcher == $matcher
-          then .hooks = ((.hooks // []) | if any(.[]; .command == $cmd) then . else . + [$hookdef] end)
-          else .
-          end)
-      else
-        .hooks[$event] += [{matcher: $matcher, hooks: [$hookdef]}]
-      end' "$SETTINGS_FILE")
+  if [[ "$AGENT" == cursor ]]; then
+    result=$(jq --arg event "$event" --arg matcher "$matcher" --arg cmd "$cmd" --argjson hookdef "$hookdef" '
+      .version //= 1
+      | .hooks //= {}
+      | .hooks[$event] //= []
+      | if any(.hooks[$event][]; .command == $cmd) then .
+        else .hooks[$event] += [{command: $cmd, matcher: $matcher} + ($hookdef | with_entries(select(.key == "timeout")))]
+        end' "$SETTINGS_FILE")
+  else
+    result=$(jq --arg event "$event" --arg matcher "$matcher" --arg cmd "$cmd" --argjson hookdef "$hookdef" '
+      .hooks //= {}
+      | .hooks[$event] //= []
+      | if any(.hooks[$event][]; .matcher == $matcher) then
+          .hooks[$event] |= map(
+            if .matcher == $matcher
+            then .hooks = ((.hooks // []) | if any(.[]; .command == $cmd) then . else . + [$hookdef] end)
+            else .
+            end)
+        else
+          .hooks[$event] += [{matcher: $matcher, hooks: [$hookdef]}]
+        end' "$SETTINGS_FILE")
+  fi
   write_settings "$result"
-  echo "ADD     $event/$matcher -> $cmd"
+  echo "ADD     $AGENT $event/$matcher -> $cmd"
 }
 
 remove_hook() { # $1 = hook.json path
   local meta=$1 event cmd result
-  event=$(jq -re '.event' "$meta")
+  event=$(event_for "$(jq -re '.event' "$meta")")
   cmd=$(resolve_hook "$meta" | jq -r '.command')
-  result=$(jq --arg event "$event" --arg cmd "$cmd" '
-    if (.hooks[$event] // null) == null then .
-    else
-      .hooks[$event] |= map(.hooks = ((.hooks // []) | map(select(.command != $cmd))))
-      | .hooks[$event] |= map(select((.hooks | length) > 0))
-      | (if (.hooks[$event] | length) == 0 then del(.hooks[$event]) else . end)
-      | (if (.hooks | length) == 0 then del(.hooks) else . end)
-    end' "$SETTINGS_FILE")
+  if [[ "$AGENT" == cursor ]]; then
+    result=$(jq --arg event "$event" --arg cmd "$cmd" '
+      if (.hooks[$event] // null) == null then .
+      else
+        .hooks[$event] |= map(select(.command != $cmd))
+        | (if (.hooks[$event] | length) == 0 then del(.hooks[$event]) else . end)
+      end' "$SETTINGS_FILE")
+  else
+    result=$(jq --arg event "$event" --arg cmd "$cmd" '
+      if (.hooks[$event] // null) == null then .
+      else
+        .hooks[$event] |= map(.hooks = ((.hooks // []) | map(select(.command != $cmd))))
+        | .hooks[$event] |= map(select((.hooks | length) > 0))
+        | (if (.hooks[$event] | length) == 0 then del(.hooks[$event]) else . end)
+        | (if (.hooks | length) == 0 then del(.hooks) else . end)
+      end' "$SETTINGS_FILE")
+  fi
   write_settings "$result"
-  echo "REMOVE  $event -> $cmd"
+  echo "REMOVE  $AGENT $event -> $cmd"
 }
 
 main() {
@@ -90,16 +146,26 @@ main() {
     echo "ERROR  jq is required (brew install jq)." >&2
     return 1
   fi
-  ensure_settings_file
-  local meta found=0
+  local metas=() meta
   for meta in "$SCRIPT_DIR"/*/hook.json; do
-    [[ -f "$meta" ]] || continue
-    found=1
-    "${action}_hook" "$meta"
+    if [[ -f "$meta" ]]; then
+      metas+=("$meta")
+    fi
   done
-  if [[ "$found" -eq 0 ]]; then
+  if [[ "${#metas[@]}" -eq 0 ]]; then
     echo "No hook.json found under $SCRIPT_DIR — nothing to do."
+    return 0
   fi
+  for AGENT in "${AGENTS[@]}"; do
+    SETTINGS_FILE=$(settings_file_for "$AGENT")
+    if [[ "$action" == "remove" && ! -f "$SETTINGS_FILE" ]]; then
+      continue
+    fi
+    ensure_settings_file
+    for meta in "${metas[@]}"; do
+      "${action}_hook" "$meta"
+    done
+  done
 }
 
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
