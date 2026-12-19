@@ -266,6 +266,15 @@ class DeclaredSettingsTest(unittest.TestCase):
         self.assertEqual(repository["squash_merge_commit_title"], "PR_TITLE")
         self.assertEqual(repository["squash_merge_commit_message"], "BLANK")
 
+    def test_no_setting_github_ignores_is_managed(self):
+        for ignored in ("has_downloads", "allow_forking"):
+            with self.subTest(setting=ignored):
+                self.assertNotIn(ignored, repo_settings.REPOSITORY_KEYS)
+                self.assertNotIn(ignored, self.settings["repository"])
+
+    def test_every_declared_repository_setting_is_managed(self):
+        self.assertEqual(set(self.settings["repository"]) - set(repo_settings.REPOSITORY_KEYS), set())
+
     def test_the_release_key_is_declared_and_may_bypass_the_ruleset(self):
         self.assertIn(DECLARED, self.settings["deploy_keys"])
         actors = [actor for ruleset in self.settings["rulesets"] for actor in ruleset["bypass_actors"]]
