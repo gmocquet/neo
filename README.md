@@ -11,9 +11,12 @@ around tool calls); over time it will grow into more AI helpers.
 
 Everything here is designed to be installed at the **user level** of the coding
 agent (`~/.claude` for Claude Code), so the assets are available in every project
-you work on — not per-repository: skills are symlinked into `~/.claude/skills`,
-hooks are registered in `~/.claude/repo-settings.json`. Any agent that supports the
-same skill format (Claude Code, Codex, ...) can consume the skills.
+you work on — not per-repository: skills are symlinked into `~/.claude/skills`
+(Claude Code) and `~/.agents/skills` (Codex, Cursor), hooks are registered in
+`~/.claude/settings.json`.
+
+Skills come in two sets, installed together: **own** skills, written here, and
+**external** skills, vendored from elsewhere and never edited by hand.
 
 ## Who is it for?
 
@@ -28,20 +31,35 @@ same skill format (Claude Code, Codex, ...) can consume the skills.
 ```
 neo/
 ├── AGENTS.md         # directives for AI coding agents working on this repo
-├── Makefile          # `make skills-link` — install the skills into ~/.claude/skills
+├── Makefile          # `make sync-add` — install the skills and hooks; `make test`
 ├── .github/
-│   └── repo-settings/  # GitHub repo configuration as code (export / apply)
+│   ├── repo-settings/  # GitHub repo configuration as code (export / apply)
+│   └── workflows/      # pre-commit and tests (Linux + macOS) on every pull request
 ├── hooks/            # Claude Code hooks — deterministic guardrails
+│   ├── hooks-config.sh
+│   ├── no-ai-attribution-on-commit/
 │   └── no-secrets-on-commit/
-└── skills/           # Claude Code skills (user scope)
-    ├── ask-questions-about-codebase/
-    ├── create-review-about-codebase/
-    ├── neo-challenge-review/
-    ├── neo-feature-fanout/
-    └── pr-writer/
+├── scripts/          # helpers shared by CI and installs (pinned gitleaks installer)
+└── skills/
+    ├── skills-link.sh  # installs the union of own + external
+    ├── own/            # skills written here
+    │   ├── ask-questions-about-codebase/
+    │   ├── create-review-about-codebase/
+    │   ├── neo-challenge-review/
+    │   ├── neo-feature-fanout/
+    │   ├── neo-pr-feedbacks-review/
+    │   ├── neo-pr-rebase/
+    │   ├── neo-pr-review/
+    │   ├── neo-session-handover/
+    │   └── neo-session-takeover/
+    └── external/       # skills vendored from elsewhere — never edit by hand
+        └── .agents/skills/
+            └── pr-writer/
 ```
 
 ### Skills catalog
+
+#### Own skills (`skills/own/`)
 
 | Skill                          | Audience          | What it does                                                                                                                                                                                                                                                            |
 | ------------------------------ | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -50,7 +68,16 @@ neo/
 | `ask-questions-about-codebase` | Developers & EMs  | Analyzes a codebase and generates critical questions about architecture decisions, project structure, local development setup, and engineering best practices. Focused on Python and Infrastructure as Code (Terraform/OpenTofu) projects.                               |
 | `create-review-about-codebase` | Developers & EMs  | Companion of `ask-questions-about-codebase`: combines the generated questions with your manual notes (`.data/my-notes.md`) into a final codebase review report.                                                                                                          |
 | `neo-pr-feedbacks-review`      | Developers        | Closes the review loop of an open pull request: collects every comment (inline threads, review remarks, PR comments) from colleagues and AI reviewers alike, judges each one against the project's architecture, specs, rules and ecosystem, and sorts it into `accepted`, `nice-to-have`, `out-of-scope`, `context-gap` or `not-applicable`. Shows the verdict table, waits for the go-ahead, lands each accepted point in a dedicated commit, pushes, replies with clickable commit links, and resolves every thread that has no pending question. `--mode rush\|polish` decides the nice-to-haves. |
-| `pr-writer`                    | Developers        | Creates and updates GitHub pull requests (via the `gh` CLI) with consistent titles, descriptions, and issue references.                                                                                                                                                  |
+| `neo-pr-review`                | Developers        | Evidence-based, blameless review of the open pull request on the checked-out branch: gathers the PR context, reviews only the diff against the main branch, reports correctness, recovery, security, operability, contract, testing and unnecessary-complexity findings, and coaches the author with the smallest coherent safe fix — without implementing it. |
+| `neo-pr-rebase`                | Developers        | Rebases the checked-out feature branch onto the freshest remote target branch, resolves the conflicts on its own, runs the project's local test suite and force-pushes with `--force-with-lease`. Never pushes a branch whose tests fail; every repair beyond the conflict lands in a dedicated, revertible commit. |
+| `neo-session-handover`         | Developers & EMs  | Compacts the current conversation into a cleaned, full-fidelity context snapshot another agent can pick up, stripping the noise without losing goal-relevant information. |
+| `neo-session-takeover`         | Developers & EMs  | Resumes work from the latest handover snapshot: reads the context, verifies the environment (CLIs, MCPs, current-step status) against reality and briefs where the work stands. |
+
+#### External skills (`skills/external/`)
+
+| Skill                          | Source                                                    | What it does |
+| ------------------------------ | --------------------------------------------------------- | ------------ |
+| `pr-writer`                    | [getsentry/skills](https://github.com/getsentry/skills)   | Creates and updates GitHub pull requests (via the `gh` CLI) with consistent titles, descriptions, and issue references. |
 
 ### Hooks catalog
 
@@ -114,7 +141,8 @@ make sync-remove   # undo both (unlink skills + unregister hooks)
 #### Option 2 — per asset (manual)
 
 The individual targets are still available when you want finer control over what
-is installed. Skills are symlinked into `~/.claude/skills`:
+is installed. Every skill — own and external — is symlinked into
+`~/.claude/skills` (Claude Code) and `~/.agents/skills` (Codex, Cursor):
 
 ```bash
 make skills-link     # symlink every skill
@@ -129,15 +157,22 @@ Because the skills are **symlinked** (not copied):
 After adding or updating skills, reload them in your coding agent so it picks up
 the changes (`/reload-skills` in Claude Code); new sessions load them automatically.
 
-`make skills-link` is idempotent and safe: it refreshes existing symlinks, but never
-overwrites a real file or directory already present in `~/.claude/skills` — it
-skips it and warns you so you can resolve the conflict manually. Hooks are
-registered separately — see [Enable the hooks](#enable-the-hooks) below.
+`make skills-link` is idempotent and safe:
+
+- it refreshes the symlinks it owns and removes the one of a skill that left
+  the repository;
+- it never overwrites a real file or directory, nor a live symlink installed
+  by something else — it skips it and warns you so you can resolve the
+  conflict manually;
+- it aborts before writing anything when the same skill name exists in both
+  `skills/own` and `skills/external`.
+
+Hooks are registered separately — see [Enable the hooks](#enable-the-hooks) below.
 
 ### Verify
 
 ```bash
-ls -l ~/.claude/skills
+ls -l ~/.claude/skills ~/.agents/skills
 ```
 
 Then start Claude Code and type `/` — the skills appear in the command list
@@ -180,22 +215,25 @@ your configuration is never touched, `hooks-add` is idempotent, and
 file can be overridden with `CLAUDE_SETTINGS_FILE=/path/to/settings.json`.
 
 Hooks are loaded at session startup: restart Claude Code (or start a new session)
-for the registration to take effect. To check the hooks themselves, run their
-test suites:
+for the registration to take effect.
+
+### Run the tests
 
 ```bash
-bash hooks/no-secrets-on-commit/tests.sh
-bash hooks/no-ai-attribution-on-commit/tests.sh
-bash hooks/hooks-config-tests.sh
+make test
 ```
+
+It runs every `*tests.sh` suite (skills installer, hooks, scripts). The suites
+only touch throwaway directories — never your real `~/.claude` or
+`~/.agents` — and also run in CI on Linux and macOS for every pull request.
 
 ### Use another agent or target directory
 
-The destination is overridable, so the same repository can serve any agent that
-discovers user-level skills from a directory:
+The destinations are overridable, so the same repository can serve any agent
+that discovers user-level skills from a directory:
 
 ```bash
-CLAUDE_SKILLS_DIR=/path/to/your/agent/skills make skills-link
+CLAUDE_SKILLS_DIR=/path/to/claude/skills AGENTS_SKILLS_DIR=/path/to/agents/skills make skills-link
 ```
 
 ### Uninstall
@@ -210,7 +248,7 @@ make skills-unlink   # skills only  (Option 2)
 ```
 
 `make skills-unlink` is as careful as `make skills-link`: it only removes symlinks that point
-into this repository, and leaves anything else in `~/.claude/skills` alone.
+into this repository, and leaves anything else in the skill directories alone.
 
 ## Repository settings as code
 

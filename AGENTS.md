@@ -5,8 +5,12 @@
 - `neo` is the central, versioned home for AI coding-agent assets — skills
   (under `skills/`) and hooks acting as guardrails (under `hooks/`), with more
   helpers over time — installed at the user level of the coding agent: skills are
-  symlinked into `~/.claude/skills` by `make skills-link`, hooks are registered in
-  `~/.claude/settings.json` by `make hooks-add`.
+  symlinked into `~/.claude/skills` and `~/.agents/skills` by `make skills-link`,
+  hooks are registered in `~/.claude/settings.json` by `make hooks-add`.
+- Skills are split in two sets installed together: `skills/own/` holds the
+  skills written here, `skills/external/` holds skills vendored from elsewhere.
+  **Never edit anything under `skills/external/` by hand** — it is replaced by
+  its upstream version on update.
 - This repository is **public**: never commit secrets, credentials, or private
   data of any kind. This rule is enforced by the `no-secrets-on-commit` guardrail
   (`hooks/no-secrets-on-commit/`), a `PreToolUse` hook that runs gitleaks on the
