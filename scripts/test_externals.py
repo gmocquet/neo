@@ -4,6 +4,7 @@ import contextlib
 import io
 import json
 import os
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -118,7 +119,7 @@ class ReportTest(ExternalsTestCase):
         self.run_main("generate")
         skill = self.root / externals.SKILLS_DIR / "from-git"
         (skill / "SKILL.md").unlink()
-        self.assertIn("from-git: locked", " ".join(externals.drift(self.root)))
+        self.assertIn("from-git: declared", " ".join(externals.drift(self.root)))
 
 
 class VersionsTest(ExternalsTestCase):
@@ -157,9 +158,205 @@ class VersionsTest(ExternalsTestCase):
         environment = {"CLAUDE_SKILLS_DIR": str(claude), "AGENTS_SKILLS_DIR": str(agents)}
         with mock.patch.dict(os.environ, environment):
             lines = externals.versions(self.root).splitlines()
-        self.assertEqual(lines[0].split()[:2], ["NAME", "REPOSITORY"])
+        self.assertEqual(lines[0].split()[:2], ["SKILL", "REPOSITORY"])
         self.assertEqual(lines[1].split(), ["from-git", COMMIT[:7], "ok", "MISSING"])
         self.assertEqual(lines[2].split(), ["from-site", "3.4.0", "MISSING", "MISSING"])
+
+
+class PluginsTestCase(ExternalsTestCase):
+    """A throwaway upstream repository stands in for the plugin's GitHub repository."""
+
+    def setUp(self):
+        super().setUp()
+        self.upstream = self.root.parent / "upstream"
+        self.upstream.mkdir()
+        self.git("init", "--quiet", "--initial-branch", "main")
+        self.release("pkg@1.0.0", "1.0.0")
+        self.config = {
+            "marketplace": {"name": "market", "owner": "someone", "description": "A market."},
+            "plugins": [
+                {
+                    "name": "demo",
+                    "description": "A demo plugin.",
+                    "category": "Productivity",
+                    "repository": "acme/demo",
+                    "url": str(self.upstream),
+                    "tag": "pkg@1.0.0",
+                    "commit": "",
+                    "agents": ["claude", "codex", "cursor"],
+                }
+            ],
+        }
+        self.write_config()
+
+    def git(self, *args: str) -> str:
+        # A fixed identity and no signing: the machine's own git settings must not apply.
+        identity = ["-c", "user.name=test", "-c", "user.email=test@test.local"]
+        identity += ["-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false"]
+        return subprocess.run(
+            ["git", "-C", str(self.upstream), *identity, *args],
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+
+    def release(self, tag: str, version: str, annotated: bool = False) -> str:
+        manifest = self.upstream / ".claude-plugin/plugin.json"
+        manifest.parent.mkdir(exist_ok=True)
+        manifest.write_text(json.dumps({"name": "demo", "version": f"9.{version}"}))
+        self.git("add", "-A")
+        self.git("commit", "--quiet", "-m", f"release {version}")
+        self.git("tag", *(["-a", "-m", tag] if annotated else []), tag)
+        return self.git("rev-parse", "HEAD")
+
+    def write_config(self):
+        path = self.root / externals.PLUGINS_CONFIG
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(externals.to_json(self.config))
+
+    def plugin(self) -> dict:
+        return externals.plugins_config(self.root)["plugins"][0]
+
+
+class PluginReleaseTest(PluginsTestCase):
+    def test_tag_version(self):
+        self.assertEqual(externals.tag_version("@scope/pkg@0.11.2"), "0.11.2")
+        self.assertEqual(externals.tag_version("v1.2.3"), "1.2.3")
+        self.assertEqual(externals.tag_version("@scope/pkg@0.11.2-rc.1"), "")
+
+    def test_the_newest_stable_release_wins(self):
+        self.release("pkg@1.2.0", "1.2.0")
+        newest = self.release("pkg@1.10.0", "1.10.0")
+        self.assertEqual(externals.latest_release(self.plugin()), ("pkg@1.10.0", newest))
+
+    def test_prereleases_and_other_tag_series_are_ignored(self):
+        stable = self.git("rev-parse", "HEAD")
+        self.release("pkg@2.0.0-rc.1", "2.0.0-rc.1")
+        self.release("other@3.0.0", "3.0.0")
+        self.assertEqual(externals.latest_release(self.plugin()), ("pkg@1.0.0", stable))
+
+    def test_an_annotated_tag_resolves_to_its_commit(self):
+        commit = self.release("pkg@1.1.0", "1.1.0", annotated=True)
+        self.assertEqual(externals.latest_release(self.plugin()), ("pkg@1.1.0", commit))
+
+
+class PluginNameTest(PluginsTestCase):
+    def test_a_name_that_could_leave_the_plugins_directory_is_refused(self):
+        for name in ("../elsewhere", "nested/plugin", "..", ".hidden", ""):
+            self.config["plugins"][0]["name"] = name
+            self.write_config()
+            with self.subTest(name=name), self.assertRaises(SystemExit):
+                externals.update_plugins(self.root)
+        self.assertFalse((self.root / externals.PLUGINS_DIR).exists())
+
+
+class PluginUpdateTest(PluginsTestCase):
+    def test_the_first_update_vendors_the_pinned_release(self):
+        commit = self.git("rev-parse", "HEAD")
+        self.assertEqual(externals.update_plugins(self.root), ["demo nothing -> 1.0.0"])
+        vendored = self.root / externals.PLUGINS_DIR / "demo"
+        self.assertTrue((vendored / ".claude-plugin/plugin.json").is_file())
+        self.assertFalse((vendored / ".git").exists())
+        self.assertEqual(self.plugin()["commit"], commit)
+
+    def test_an_up_to_date_plugin_is_left_alone(self):
+        externals.update_plugins(self.root)
+        self.assertEqual(externals.update_plugins(self.root), [])
+
+    def test_a_new_release_replaces_the_copy_and_moves_the_pin(self):
+        externals.update_plugins(self.root)
+        stale = self.root / externals.PLUGINS_DIR / "demo/stale.txt"
+        stale.write_text("left over from the previous release")
+        commit = self.release("pkg@1.1.0", "1.1.0")
+        self.assertEqual(externals.update_plugins(self.root), ["demo 1.0.0 -> 1.1.0"])
+        self.assertFalse(stale.exists())
+        self.assertEqual((self.plugin()["tag"], self.plugin()["commit"]), ("pkg@1.1.0", commit))
+
+
+class PluginReportTest(PluginsTestCase):
+    def setUp(self):
+        super().setUp()
+        externals.update_plugins(self.root)
+
+    def test_the_report_lists_the_release_and_the_manifest_versions(self):
+        row = next(line for line in externals.render(externals.collect(self.root)).splitlines() if "`demo`" in line)
+        self.assertIn("| plugin | 1.0.0 (manifests: Claude Code 9.1.0.0) |", row)
+        self.assertIn(f"[`{self.plugin()['commit'][:7]}`](https://github.com/acme/demo/commit/", row)
+
+    def test_each_agent_gets_its_own_marketplace(self):
+        files = {str(path): json.loads(content) for path, content in externals.marketplaces(self.root).items()}
+        self.assertEqual(
+            files[".claude-plugin/marketplace.json"]["plugins"],
+            [{"name": "demo", "source": "./plugins/external/demo", "description": "A demo plugin."}],
+        )
+        self.assertEqual(
+            files[".agents/plugins/marketplace.json"]["plugins"][0]["source"],
+            {"source": "local", "path": "./plugins/external/demo"},
+        )
+        self.assertEqual(
+            sorted(files[".agents/plugins/marketplace.json"]["plugins"][0]), ["category", "name", "policy", "source"]
+        )
+        self.assertEqual(files[".cursor-plugin/marketplace.json"]["plugins"][0]["source"], "plugins/external/demo")
+        self.assertEqual(files[".cursor-plugin/marketplace.json"]["owner"], {"name": "someone"})
+
+    def test_a_plugin_is_only_listed_for_the_agents_it_targets(self):
+        self.config["plugins"][0]["agents"] = ["claude"]
+        self.config["plugins"][0]["commit"] = self.plugin()["commit"]
+        self.write_config()
+        files = {str(path): json.loads(content) for path, content in externals.marketplaces(self.root).items()}
+        self.assertEqual(len(files[".claude-plugin/marketplace.json"]["plugins"]), 1)
+        self.assertEqual(files[".agents/plugins/marketplace.json"]["plugins"], [])
+        self.assertEqual(files[".cursor-plugin/marketplace.json"]["plugins"], [])
+
+    def test_generate_writes_the_marketplaces_and_check_agrees(self):
+        self.assertEqual(self.run_main("generate"), 0)
+        self.assertTrue((self.root / ".agents/plugins/marketplace.json").is_file())
+        self.assertEqual(self.run_main("check"), 0)
+
+    def test_check_fails_on_a_hand_edited_marketplace(self):
+        self.run_main("generate")
+        (self.root / ".cursor-plugin/marketplace.json").write_text("{}\n")
+        self.assertIn(".cursor-plugin/marketplace.json is out of date", " ".join(externals.drift(self.root)))
+
+    def test_check_fails_on_an_undeclared_plugin_copy(self):
+        self.run_main("generate")
+        (self.root / externals.PLUGINS_DIR / "stray").mkdir()
+        self.assertIn("stray: present", " ".join(externals.drift(self.root)))
+
+    def cli_answers(self, stdout: str):
+        answer = subprocess.CompletedProcess([], 0, stdout=stdout)
+        return mock.patch.object(externals.subprocess, "run", return_value=answer)
+
+    def test_claude_states(self):
+        listing = json.dumps([{"id": "demo@market", "version": "9.1.0.0"}])
+        with self.cli_answers(listing):
+            self.assertEqual(externals.claude_plugin_state("demo@market", "9.1.0.0"), "ok")
+            self.assertEqual(externals.claude_plugin_state("demo@market", "9.2"), "DIFFERS (9.1.0.0)")
+            self.assertEqual(externals.claude_plugin_state("other@market", "1"), "MISSING")
+
+    def test_codex_states(self):
+        listing = "PLUGIN  STATUS  VERSION  SOURCE\ndemo@market  installed, enabled  1.7.2  /somewhere\nidle@market  not installed    /elsewhere\n"
+        with self.cli_answers(listing):
+            self.assertEqual(externals.codex_plugin_state("demo@market", "1.7.2"), "ok")
+            self.assertEqual(externals.codex_plugin_state("demo@market", "1.8.0"), "DIFFERS")
+            self.assertEqual(externals.codex_plugin_state("idle@market", "1.7.2"), "MISSING")
+            self.assertEqual(externals.codex_plugin_state("gone@market", "1.7.2"), "MISSING")
+
+    def test_an_agent_that_is_not_installed_is_not_checked(self):
+        with mock.patch.object(externals.subprocess, "run", side_effect=FileNotFoundError):
+            self.assertEqual(externals.claude_plugin_state("demo@market", "1"), "not checked")
+            self.assertEqual(externals.codex_plugin_state("demo@market", "1"), "not checked")
+
+    def test_cursor_copy_states(self):
+        local = self.home / "plugins/local/demo"
+        commit = self.plugin()["commit"]
+        self.assertEqual(externals.cursor_plugin_state(local, commit), "MISSING")
+        local.mkdir(parents=True)
+        self.assertEqual(externals.cursor_plugin_state(local, commit), f"OUTSIDE NEO ({externals.UNDECLARED})")
+        (local / externals.INSTALL_MARKER).write_text("0000000\n")
+        self.assertEqual(externals.cursor_plugin_state(local, commit), "BEHIND")
+        (local / externals.INSTALL_MARKER).write_text(commit + "\n")
+        self.assertEqual(externals.cursor_plugin_state(local, commit), "ok")
 
 
 if __name__ == "__main__":

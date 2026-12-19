@@ -26,7 +26,7 @@ REPO_SETTINGS_TOKEN_NAME := ci-gh-pat-token-$(REPO_NAME)
 REPO_SETTINGS_TOKEN_URL := https://github.com/settings/personal-access-tokens/new?name=$(REPO_SETTINGS_TOKEN_NAME)&description=$(REPO_SETTINGS_TOKEN_DESC)&target_name=$(REPO_OWNER)&expires_in=none&administration=write
 
 .DEFAULT_GOAL := help
-.PHONY: help init test sync-add sync-remove skills-link skills-unlink hooks-add hooks-remove externals externals-check versions pre-commit-install repo-settings-export repo-settings-validate repo-settings-diff repo-settings-apply repo-settings-token-set repo-settings-token-status repo-settings-token-delete
+.PHONY: help init test sync-add sync-remove skills-link skills-unlink hooks-add hooks-remove plugins-add plugins-remove plugins-update externals externals-check versions pre-commit-install repo-settings-export repo-settings-validate repo-settings-diff repo-settings-apply repo-settings-token-set repo-settings-token-status repo-settings-token-delete
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  %-24s %s\n", $$1, $$2}'
@@ -37,16 +37,16 @@ init: ## Set up the local dev environment (uv sync + git hooks) — run once aft
 	@$(MAKE) --no-print-directory pre-commit-install
 
 test: ## Run every test suite (they only touch throwaway directories)
-	@set -e; for suite in $$(find hooks skills/*.sh scripts -name '*tests.sh' | sort); do \
+	@set -e; for suite in $$(find hooks skills/*.sh plugins/*.sh scripts -name '*tests.sh' | sort); do \
 		echo "== $$suite"; \
 		bash "$$suite"; \
 	done
 
-sync-add: skills-link hooks-add ## Install every AI asset at the user level (skills + hooks); repo-settings excluded
-	@echo "sync-add: skills linked and hooks registered."
+sync-add: skills-link hooks-add plugins-add ## Install every AI asset at the user level (skills + hooks + plugins); repo-settings excluded
+	@echo "sync-add: skills linked, hooks registered and plugins installed."
 
-sync-remove: skills-unlink hooks-remove ## Remove every AI asset installed by sync-add (skills + hooks)
-	@echo "sync-remove: skills unlinked and hooks unregistered."
+sync-remove: skills-unlink hooks-remove plugins-remove ## Remove every AI asset installed by sync-add (skills + hooks + plugins)
+	@echo "sync-remove: skills unlinked, hooks unregistered and plugins uninstalled."
 
 skills-link: ## Symlink every skill (own + external) into ~/.claude/skills and ~/.agents/skills
 	@"$(CURDIR)/skills/skills-link.sh" link
@@ -60,10 +60,19 @@ hooks-add: ## Register this repo's hooks for Claude Code, Codex and Cursor (jq m
 hooks-remove: ## Unregister this repo's hooks from the three agents (other hooks and keys preserved)
 	@"$(CURDIR)/hooks/hooks-config.sh" remove
 
-externals: ## Regenerate EXTERNALS.md (versions of the vendored assets) from the lock files
+plugins-add: ## Install this repo's plugins for the agents present (Claude Code, Codex, Cursor)
+	@"$(CURDIR)/plugins/plugins-config.sh" add
+
+plugins-remove: ## Uninstall the plugins installed by `make plugins-add`
+	@"$(CURDIR)/plugins/plugins-config.sh" remove
+
+plugins-update: ## Vendor the latest stable release of every plugin, then regenerate the derived files
+	@$(EXTERNALS) update-plugins
+
+externals: ## Regenerate EXTERNALS.md and the plugin marketplaces from the lock files
 	@$(EXTERNALS) generate
 
-externals-check: ## Fail when EXTERNALS.md or the vendored copies are out of date
+externals-check: ## Fail when a generated file or a vendored copy is out of date
 	@$(EXTERNALS) check
 
 versions: ## Compare the external assets of this repo with what each agent has installed

@@ -1,0 +1,16 @@
+{
+  "name": "neo",
+  "owner": {
+    "name": "gmocquet"
+  },
+  "metadata": {
+    "description": "Plugins vendored in neo, the versioned home of my coding-agent assets."
+  },
+  "plugins": [
+    {
+      "name": "postman",
+      "source": "./plugins/external/postman",
+      "description": "Postman for coding agents: API collections, environments, tests, mocks, documentation and code sync, through the Postman MCP server."
+    }
+  ]
+}
