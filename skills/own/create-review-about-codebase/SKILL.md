@@ -1,5 +1,5 @@
 ---
-name: create-review-report-about-codebase
+name: create-review-about-codebase
 description: This skill might be used after using `ask-questions-about-codebase` and manual analysis of the `.data/codebase-questions-{YYYY-MM-DD-HH-MM}.md` file. The user is supposed to create the `my-notes.md` file at the same location as the `.data/codebase-questions-{YYYY-MM-DD-HH-MM}` file. This skill creates the final review report.
 ---
 

@@ -1,12 +1,11 @@
 # neo — install helpers
 #
-# Skills are installed by symlinking each skills/<name> directory into the
-# user-level skills directory of the coding agent (~/.claude/skills for
-# Claude Code). Symlinks keep the install in sync with this repo: `git pull`
-# updates every linked skill in place.
-
-CLAUDE_SKILLS_DIR ?= $(HOME)/.claude/skills
-SKILLS_SRC_DIR    := $(CURDIR)/skills
+# Skills live in skills/own (written here) and skills/external (vendored from
+# elsewhere). Both sets are installed together by symlinking each skill
+# directory into the user-level skills directories of the coding agents
+# (~/.claude/skills for Claude Code, ~/.agents/skills for Codex and Cursor).
+# Symlinks keep the install in sync with this repo: `git pull` updates every
+# linked skill in place.
 
 REPO       ?= gmocquet/neo
 REPO_SETTINGS := uv run --project $(CURDIR)/.github/repo-settings $(CURDIR)/.github/repo-settings/scripts/repo_settings.py
@@ -25,7 +24,7 @@ REPO_SETTINGS_TOKEN_NAME := ci-gh-pat-token-$(REPO_NAME)
 REPO_SETTINGS_TOKEN_URL := https://github.com/settings/personal-access-tokens/new?name=$(REPO_SETTINGS_TOKEN_NAME)&description=$(REPO_SETTINGS_TOKEN_DESC)&target_name=$(REPO_OWNER)&expires_in=none&administration=write
 
 .DEFAULT_GOAL := help
-.PHONY: help init sync-add sync-remove skills-link skills-unlink hooks-add hooks-remove pre-commit-install repo-settings-export repo-settings-validate repo-settings-diff repo-settings-apply repo-settings-token-set repo-settings-token-status repo-settings-token-delete
+.PHONY: help init test sync-add sync-remove skills-link skills-unlink hooks-add hooks-remove pre-commit-install repo-settings-export repo-settings-validate repo-settings-diff repo-settings-apply repo-settings-token-set repo-settings-token-status repo-settings-token-delete
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  %-24s %s\n", $$1, $$2}'
@@ -35,40 +34,23 @@ init: ## Set up the local dev environment (uv sync + git hooks) — run once aft
 	@uv sync
 	@$(MAKE) --no-print-directory pre-commit-install
 
+test: ## Run every test suite (they only touch throwaway directories)
+	@set -e; for suite in $$(find hooks skills/*.sh scripts -name '*tests.sh' | sort); do \
+		echo "== $$suite"; \
+		bash "$$suite"; \
+	done
+
 sync-add: skills-link hooks-add ## Install every AI asset at the user level (skills + hooks); repo-settings excluded
 	@echo "sync-add: skills linked and hooks registered."
 
 sync-remove: skills-unlink hooks-remove ## Remove every AI asset installed by sync-add (skills + hooks)
 	@echo "sync-remove: skills unlinked and hooks unregistered."
 
-skills-link: ## Symlink every skill into $(CLAUDE_SKILLS_DIR)
-	@mkdir -p "$(CLAUDE_SKILLS_DIR)"
-	@for src in "$(SKILLS_SRC_DIR)"/*/; do \
-		src="$${src%/}"; \
-		skill=$$(basename "$$src"); \
-		dst="$(CLAUDE_SKILLS_DIR)/$$skill"; \
-		if [ ! -f "$$src/SKILL.md" ]; then \
-			echo "SKIP  $$skill (no SKILL.md)"; \
-		elif [ -e "$$dst" ] && [ ! -L "$$dst" ]; then \
-			echo "SKIP  $$skill — $$dst already exists and is not a symlink (resolve manually)"; \
-		else \
-			ln -sfn "$$src" "$$dst"; \
-			echo "LINK  $$dst -> $$src"; \
-		fi; \
-	done
+skills-link: ## Symlink every skill (own + external) into ~/.claude/skills and ~/.agents/skills
+	@"$(CURDIR)/skills/skills-link.sh" link
 
 skills-unlink: ## Remove the skill symlinks installed by `make skills-link`
-	@for src in "$(SKILLS_SRC_DIR)"/*/; do \
-		src="$${src%/}"; \
-		skill=$$(basename "$$src"); \
-		dst="$(CLAUDE_SKILLS_DIR)/$$skill"; \
-		if [ -L "$$dst" ] && [ "$$(readlink "$$dst")" = "$$src" ]; then \
-			rm "$$dst"; \
-			echo "UNLINK  $$dst"; \
-		elif [ -e "$$dst" ]; then \
-			echo "SKIP  $$skill — $$dst was not installed from this repository"; \
-		fi; \
-	done
+	@"$(CURDIR)/skills/skills-link.sh" unlink
 
 hooks-add: ## Register this repo's hooks in the user's Claude Code settings (jq merge, existing config preserved)
 	@"$(CURDIR)/hooks/hooks-config.sh" add
