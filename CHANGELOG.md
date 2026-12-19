@@ -7,6 +7,16 @@ describes how a release is made.
 
 Changes made before `v0.0.1` are in the git history.
 
+## v0.1.1 — 2026-12-19
+
+chore(deps): update Python, tools and actions to their latest stable releases ([#33](https://github.com/gmocquet/neo/pull/33))
+
+### Other
+
+- chore(deps): move to Python 3.15.3 and pre-commit 4.7.0
+- chore(ci): update the workflow actions and move to Node 26
+- chore(ci): install uv before the pre-commit action
+
 ## v0.1.0 — 2026-12-19
 
 feat(neo): report the release a checkout is on ([#32](https://github.com/gmocquet/neo/pull/32))
