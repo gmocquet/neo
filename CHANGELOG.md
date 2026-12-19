@@ -7,6 +7,14 @@ describes how a release is made.
 
 Changes made before `v0.0.1` are in the git history.
 
+## v0.0.2 — 2026-12-19
+
+fix(repo-settings): align the settings file with what GitHub reports ([#31](https://github.com/gmocquet/neo/pull/31))
+
+### Fixes
+
+- fix(repo-settings): align the settings file with what GitHub reports
+
 ## v0.0.1 — 2026-12-19
 
 feat(release): release every merged pull request ([#30](https://github.com/gmocquet/neo/pull/30))
