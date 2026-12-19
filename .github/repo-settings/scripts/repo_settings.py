@@ -45,6 +45,8 @@ DEFAULT_REPO = "gmocquet/neo"
 # `allow_forking` is intentionally excluded: GitHub rejects it via PATCH on
 # public or user-owned repositories ("Allow forks setting can only be changed on
 # org-owned private repositories", HTTP 422), and a PATCH is atomic.
+# `has_downloads` is excluded too: GitHub accepts it and keeps reporting false,
+# so declaring it true showed as drift that no apply could ever remove.
 REPOSITORY_KEYS = [
     "description",
     "homepage",
@@ -54,7 +56,6 @@ REPOSITORY_KEYS = [
     "has_projects",
     "has_wiki",
     "has_discussions",
-    "has_downloads",
     "is_template",
     "web_commit_signoff_required",
     "allow_squash_merge",
