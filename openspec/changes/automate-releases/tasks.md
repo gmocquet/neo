@@ -34,7 +34,7 @@
 ## 5. Integration
 
 - [x] 5.1 Run every suite under bash 3.2 and under a recent bash, and the pre-commit checks on the whole tree; verify all pass
-- [ ] 5.2 Push the branch and read the drift reported by the `repo-settings` workflow; verify it shows the bypass actor and the deploy key, and nothing else
+- [x] 5.2 Push the branch and read the drift reported by the `repo-settings` workflow; verify that what this change introduces is the bypass actor and the deploy key, and nothing else (the `has_downloads` drift it also shows predates this change)
 
 ## Workflow follow-up
 
@@ -45,3 +45,4 @@
 - Check that the release commit did not start a second release.
 - Merge a following pull request and check it is released as `v0.0.2`.
 - If GitHub refuses deploy keys as a bypass actor on this repository, open a new change for another way to publish the release commit.
+- Align `has_downloads` in the settings file with the live repository: GitHub reports it as false whatever is declared, so it shows as drift.
