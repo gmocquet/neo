@@ -7,6 +7,19 @@ describes how a release is made.
 
 Changes made before `v0.0.1` are in the git history.
 
+## v0.1.0 — 2026-12-19
+
+feat(neo): report the release a checkout is on ([#32](https://github.com/gmocquet/neo/pull/32))
+
+### Features
+
+- feat(neo): report the release a checkout is on
+
+### Other
+
+- docs(openspec): propose show-installed-release
+- docs: describe neo version
+
 ## v0.0.2 — 2026-12-19
 
 fix(repo-settings): align the settings file with what GitHub reports ([#31](https://github.com/gmocquet/neo/pull/31))
