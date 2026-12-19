@@ -6,3 +6,15 @@ the release workflow — do not edit it by hand. [CONTRIBUTING.md](CONTRIBUTING.
 describes how a release is made.
 
 Changes made before `v0.0.1` are in the git history.
+
+## v0.0.1 — 2026-12-19
+
+feat(release): release every merged pull request ([#30](https://github.com/gmocquet/neo/pull/30))
+
+### Features
+
+- feat(release): release every merged pull request
+
+### Other
+
+- docs(openspec): record the settings drift check of automate-releases
