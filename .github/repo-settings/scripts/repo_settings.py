@@ -1,13 +1,20 @@
 #!/usr/bin/env python3
 """Export and apply the GitHub repository configuration as code.
 
-Source of truth: ``.github/repo-settings/repo-settings.json`` — three sections:
+Source of truth: ``.github/repo-settings/repo-settings.json`` — four sections:
 ``repository`` (subset of the REST "Update a repository" body), ``rulesets``
-(createable ruleset bodies), and ``collaborators`` (outside collaborators).
+(createable ruleset bodies), ``collaborators`` (outside collaborators) and
+``deploy_keys`` (deploy keys generated here, declared by name only).
 
 All API access goes through the ``gh`` CLI, which must be authenticated (locally
 via ``gh auth``, in CI via the ``GH_TOKEN`` env var holding a PAT with the
-Administration permission — required to read/write rulesets).
+Administration permission — required to read/write rulesets and deploy keys —
+and, when a deploy key is declared, the Secrets permission).
+
+A declared deploy key is generated when the key or its Actions secret is
+missing: the public half is registered on the repository, the private half goes
+straight into the secret. It is never printed, never passed as an argument and
+never written anywhere but a temporary directory removed before returning.
 
 Subcommands:
   export    Read the live repo and (over)write repo-settings.json.
@@ -22,6 +29,7 @@ import argparse
 import json
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -74,6 +82,12 @@ RULESET_SERVER_FIELDS = [
 ]
 RULESET_BODY_FIELDS = ["name", "target", "enforcement", "conditions", "rules", "bypass_actors"]
 
+SECTIONS = ["repository", "rulesets", "collaborators", "deploy_keys"]
+SECRETS_PERMISSION = (
+    "The token cannot reach the Actions secrets of {repo}: give it the Secrets "
+    "permission (read and write) in addition to Administration."
+)
+
 
 def gh_api(path: str, method: str = "GET", body: dict | None = None) -> Any:
     """Call the GitHub API through `gh api` and return the parsed JSON (or None)."""
@@ -106,6 +120,12 @@ def live_repository(repo: str) -> dict:
 
 def strip_ruleset(ruleset: dict) -> dict:
     body = {k: ruleset[k] for k in RULESET_BODY_FIELDS if k in ruleset}
+    # GitHub returns bypass actors in its own order: compare them in a stable one.
+    if "bypass_actors" in body:
+        body["bypass_actors"] = sorted(
+            body["bypass_actors"],
+            key=lambda actor: (actor["actor_type"], actor.get("actor_id") or 0),
+        )
     conditions = body.get("conditions")
     if isinstance(conditions, dict):
         ref = conditions.get("ref_name")
@@ -131,12 +151,39 @@ def live_collaborators(repo: str) -> list[dict]:
     ]
 
 
-def live_settings(repo: str) -> dict:
-    return {
+def secret_state(repo: str, name: str) -> str:
+    """Return present, missing or unreadable for an Actions secret; its value is never readable."""
+    proc = subprocess.run(
+        ["gh", "api", f"repos/{repo}/actions/secrets/{name}"], text=True, capture_output=True
+    )
+    if proc.returncode == 0:
+        return "present"
+    return "missing" if "HTTP 404" in proc.stderr else "unreadable"
+
+
+def live_deploy_keys(repo: str, declared: list[dict]) -> list[dict]:
+    """Deploy keys in the declared shape; the secret name only appears when that secret exists."""
+    secrets = {key["title"]: key["secret"] for key in declared}
+    keys = []
+    for key in sorted(gh_api(f"repos/{repo}/keys") or [], key=lambda k: k["title"]):
+        entry = {"title": key["title"], "read_only": key["read_only"]}
+        secret = secrets.get(key["title"])
+        if secret and secret_state(repo, secret) == "present":
+            entry["secret"] = secret
+        keys.append(entry)
+    return keys
+
+
+def live_settings(repo: str, declared_keys: list[dict]) -> dict:
+    settings = {
         "repository": live_repository(repo),
         "rulesets": live_rulesets(repo),
         "collaborators": live_collaborators(repo),
     }
+    deploy_keys = live_deploy_keys(repo, declared_keys)
+    if deploy_keys:
+        settings["deploy_keys"] = deploy_keys
+    return settings
 
 
 # --- config file & schema ---------------------------------------------------
@@ -167,14 +214,30 @@ def write_settings(settings: dict) -> None:
 
 
 def cmd_export(args: argparse.Namespace) -> int:
-    settings = live_settings(args.repo)
+    declared_keys = declared_settings().get("deploy_keys", []) if SETTINGS.is_file() else []
+    settings = live_settings(args.repo, declared_keys)
+    # A deploy key is exported with the secret name it was declared with; one that is
+    # not declared has none to record, so it is only named.
+    secrets = {key["title"]: key["secret"] for key in declared_keys}
+    live_keys = settings.pop("deploy_keys", [])
+    managed = [
+        {"title": key["title"], "read_only": key["read_only"], "secret": secrets[key["title"]]}
+        for key in live_keys
+        if key["title"] in secrets
+    ]
+    if managed:
+        settings["deploy_keys"] = managed
+    for key in live_keys:
+        if key["title"] not in secrets:
+            print(f"Not exported: deploy key '{key['title']}' is not declared in {SETTINGS.name}.")
     write_settings(settings)
     # Validate what we just wrote so a bad export fails loudly.
     validate()
     print(
         f"Exported {args.repo} to {SETTINGS.name}: "
         f"{len(settings['rulesets'])} ruleset(s), "
-        f"{len(settings['collaborators'])} collaborator(s)."
+        f"{len(settings['collaborators'])} collaborator(s), "
+        f"{len(settings.get('deploy_keys', []))} deploy key(s)."
     )
     return 0
 
@@ -186,11 +249,12 @@ def cmd_validate(args: argparse.Namespace) -> int:
 
 def cmd_diff(args: argparse.Namespace) -> int:
     declared = declared_settings()
-    live = live_settings(args.repo)
+    declared["rulesets"] = [strip_ruleset(ruleset) for ruleset in declared.get("rulesets", [])]
+    live = live_settings(args.repo, declared.get("deploy_keys", []))
     drift = {
         section: (live.get(section), declared.get(section))
-        for section in ("repository", "rulesets", "collaborators")
-        if live.get(section) != declared.get(section)
+        for section in SECTIONS
+        if (live.get(section) or []) != (declared.get(section) or [])
     }
     if not drift:
         print(f"In sync: {args.repo} matches {SETTINGS.name}.")
@@ -238,6 +302,66 @@ def apply_collaborators(repo: str, collaborators: list[dict], prune: bool) -> No
                 print(f"  collaborator '{existing['username']}': removed (prune).")
 
 
+def generate_deploy_key(repo: str, declared: dict) -> None:
+    """Register a new key pair: public half as deploy key, private half in the Actions secret."""
+    title, secret = declared["title"], declared["secret"]
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "key"
+        subprocess.run(
+            ["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", title, "-f", str(path)],
+            check=True,
+            capture_output=True,
+        )
+        created = gh_api(
+            f"repos/{repo}/keys",
+            method="POST",
+            body={
+                "title": title,
+                "key": path.with_suffix(".pub").read_text().strip(),
+                "read_only": declared["read_only"],
+            },
+        )
+        # On standard input: never an argument, and nothing of it is echoed back.
+        stored = subprocess.run(
+            ["gh", "secret", "set", secret, "--repo", repo],
+            text=True,
+            input=path.read_text(),
+            capture_output=True,
+        )
+    if stored.returncode:
+        gh_api(f"repos/{repo}/keys/{created['id']}", method="DELETE")
+        sys.exit(
+            f"Storing the secret {secret} failed; the deploy key '{title}' was removed again.\n"
+            + SECRETS_PERMISSION.format(repo=repo)
+        )
+
+
+def apply_deploy_keys(repo: str, deploy_keys: list[dict]) -> None:
+    if not deploy_keys:
+        return
+    live = gh_api(f"repos/{repo}/keys") or []
+    for declared in deploy_keys:
+        title, secret = declared["title"], declared["secret"]
+        existing = [key for key in live if key["title"] == title]
+        state = secret_state(repo, secret)
+        in_place = len(existing) == 1 and existing[0]["read_only"] == declared["read_only"]
+        if in_place and state == "present":
+            print(f"  deploy key '{title}': present, with its secret {secret}.")
+            continue
+        # Before anything changes: a token that cannot store the secret must not rotate the key.
+        probe = subprocess.run(
+            ["gh", "api", f"repos/{repo}/actions/secrets/public-key"],
+            text=True,
+            capture_output=True,
+        )
+        if state == "unreadable" or probe.returncode:
+            sys.exit(SECRETS_PERMISSION.format(repo=repo))
+        for key in existing:
+            gh_api(f"repos/{repo}/keys/{key['id']}", method="DELETE")
+        generate_deploy_key(repo, declared)
+        print(f"  deploy key '{title}': generated; private half stored in the secret {secret}.")
+
+
 def cmd_apply(args: argparse.Namespace) -> int:
     validate()
     declared = declared_settings()
@@ -245,6 +369,7 @@ def cmd_apply(args: argparse.Namespace) -> int:
     apply_repository(args.repo, declared.get("repository", {}))
     apply_rulesets(args.repo, declared.get("rulesets", []))
     apply_collaborators(args.repo, declared.get("collaborators", []), args.prune)
+    apply_deploy_keys(args.repo, declared.get("deploy_keys", []))
     print("Done.")
     return 0
 

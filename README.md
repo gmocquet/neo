@@ -35,6 +35,8 @@ repository being their marketplace.
 ```
 neo/
 ├── AGENTS.md         # directives for AI coding agents working on this repo
+├── CHANGELOG.md      # one section per release — written by the release workflow
+├── CONTRIBUTING.md   # from a branch to a published release
 ├── EXTERNALS.md      # versions of the vendored assets — generated, never edited
 ├── bootstrap.sh      # one command for a new computer or a cloud session
 ├── bin/neo           # the `neo` command: neo update, neo sync, neo versions
@@ -48,7 +50,7 @@ neo/
 ├── Makefile          # `make sync-add` — install the skills and hooks; `make test`
 ├── .github/
 │   ├── repo-settings/  # GitHub repo configuration as code (export / apply)
-│   └── workflows/      # pre-commit and tests (Linux + macOS) on every pull request
+│   └── workflows/      # pre-commit and tests on every pull request; release on every merge
 ├── hooks/            # Claude Code hooks — deterministic guardrails
 │   ├── hooks-config.sh
 │   ├── no-ai-attribution-on-commit/
@@ -458,14 +460,33 @@ make specs-validate           # every spec and change, strict mode — also part
 
 In an agent, the workflow is driven by the skills OpenSpec generated under
 `.agents/skills` (linked from `.claude/skills`): `openspec-propose` writes the
-planning artifacts, `openspec-apply-change` implements the tasks,
-`openspec-archive-change` closes the change. To upgrade OpenSpec, change the
+planning artifacts and `openspec-apply-change` implements the tasks. Closing
+the change is not a manual step: the release that follows the merge archives
+every change whose tasks are all complete. To upgrade OpenSpec, change the
 version in `bin/openspec`, run `bin/openspec update` to regenerate those
 skills, then `make specs-validate`.
 
 The first archived change, `unify-agent-stack`, records the work that split
 the skills in two sets and brought Codex, Cursor, plugins and automatic
 updates in. It was written after that work, from its plan.
+
+### Releases
+
+Every pull request merged into `main` is released automatically. The release
+reads all the commits of the pull request, computes the next
+[semantic version](https://semver.org) from the strongest one, writes a section
+of [CHANGELOG.md](CHANGELOG.md), archives the completed OpenSpec changes,
+commits that on `main` and tags it `vX.Y.Z`. The tag holds the pull request,
+its changelog section and the archive.
+
+```bash
+git tag --list 'v*' --sort=-v:refname | head   # the releases, newest first
+git show v0.0.1 --stat                          # what one release contains
+```
+
+[CONTRIBUTING.md](CONTRIBUTING.md) describes the whole flow: the commit format
+and the version it produces, the squash merge, what the release does, the key
+it pushes with and what to do when a release does not happen.
 
 ### Run the tests
 
@@ -474,7 +495,7 @@ make test
 ```
 
 It runs every `*tests.sh` suite (skills installer, hooks, plugins, scripts,
-externals report, specs). The suites
+externals report, specs, release rules, repository settings). The suites
 only touch throwaway directories — never your real `~/.claude` or
 `~/.agents` — and also run in CI on Linux and macOS for every pull request.
 
@@ -503,8 +524,8 @@ into this repository, and leaves anything else in the skill directories alone.
 
 ## Repository settings as code
 
-The repository's GitHub configuration — core settings/features, rulesets, and
-outside collaborators — is versioned under `.github/repo-settings/repo-settings.json`
+The repository's GitHub configuration — core settings/features, rulesets,
+outside collaborators and managed deploy keys — is versioned under `.github/repo-settings/repo-settings.json`
 and validated against `repo-settings.schema.json`. This makes the repo
 reproducible: the whole configuration can be re-applied to a fresh repo. The
 engine is a small [uv](https://docs.astral.sh/uv/) project
@@ -528,7 +549,9 @@ The CI needs a repository secret **`REPO_SETTINGS_TOKEN`**: a fine-grained PAT
 scoped to this repo with the **Administration** permission (read for `diff`,
 read/write for `apply`) — the built-in `GITHUB_TOKEN` cannot be granted the
 Administration permission, so it cannot read or write rulesets. Until the secret
-is configured, the CI job **fails** with an explicit error.
+is configured, the CI job **fails** with an explicit error. Because a deploy key
+is declared, the token also needs the **Secrets** permission (read and write):
+the built-in token cannot write an Actions secret either.
 
 To configure it, run:
 
@@ -566,6 +589,35 @@ make repo-settings-token-delete  # remove the secret
 
 Generating the PAT is the only manual step (GitHub has no API to mint PATs); the
 storage is scripted for reproducibility.
+
+### Managed deploy keys
+
+A deploy key, unlike a PAT, can be created through the API — so the one the
+release workflow pushes with is generated, not set up by hand. The settings
+file declares it **by name only**:
+
+```json
+"deploy_keys": [
+  { "title": "neo-release", "read_only": false, "secret": "NEO_RELEASE_KEY" }
+]
+```
+
+When the deploy key or its secret is missing, `apply` generates a key pair in a
+temporary directory, registers the public half on the repository, pipes the
+private half to the Actions secret on standard input, and removes the
+directory. The private half is never printed, never passed as an argument and
+never written to the repository: once stored it cannot be read back, by anyone.
+The schema refuses any other field, so key material cannot be declared by
+mistake.
+
+| To                    | Do                                                                    |
+| --------------------- | --------------------------------------------------------------------- |
+| see whether it exists | `make repo-settings-diff` — a missing key or secret shows as drift     |
+| renew it              | delete the secret or the deploy key; the next apply regenerates both   |
+| regenerate it now     | start the `repo-settings` workflow by hand from the Actions tab        |
+
+The workflow that applies the settings runs for `main` and by hand only, never
+for a pull request, so a fork cannot reach the token.
 
 ## Roadmap
 

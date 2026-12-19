@@ -3,6 +3,7 @@ name: repo-settings
 # GitOps for the repository configuration (.github/repo-settings/):
 #   - push to main  -> apply repo-settings.json to the live repo
 #   - push to any other branch -> report the diff between live and repo-settings.json
+#   - started by hand on main -> apply again, for instance to regenerate a deploy key
 # The export (repo -> repo-settings.json) stays manual (`make repo-settings-export`).
 #
 # Rulesets can only be read/written with a token that holds the "Administration"
@@ -10,11 +11,18 @@ name: repo-settings
 # need REPO_SETTINGS_TOKEN: a fine-grained PAT scoped to this repo with
 # Administration (read for diff, read/write for apply). When the secret is not
 # configured the job fails with an explicit error.
+#
+# Apply also generates the deploy keys declared in repo-settings.json when a key
+# or its Actions secret is missing, which needs the Secrets permission as well.
+# The private half goes straight into the secret and is never printed. This
+# workflow never runs for a pull request, so a fork cannot reach the token, and
+# settings are applied one run at a time so two runs never generate two keys.
 
 on:
   push:
     paths:
       - .github/repo-settings/**
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -49,6 +57,8 @@ jobs:
   apply:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    concurrency:
+      group: repo-settings
     steps:
       - uses: actions/checkout@v7.0.0
       - uses: astral-sh/setup-uv@v8.3.2

@@ -1,0 +1,8 @@
+# Changelog
+
+Every pull request merged into `main` is released: one section per release,
+newest first, listing the commits of that pull request. This file is written by
+the release workflow — do not edit it by hand. [CONTRIBUTING.md](CONTRIBUTING.md)
+describes how a release is made.
+
+Changes made before `v0.0.1` are in the git history.
