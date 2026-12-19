@@ -1,0 +1,20 @@
+{
+  "name": "neo",
+  "interface": {
+    "displayName": "neo"
+  },
+  "plugins": [
+    {
+      "name": "postman",
+      "source": {
+        "source": "local",
+        "path": "./plugins/external/postman"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Developer Tools"
+    }
+  ]
+}

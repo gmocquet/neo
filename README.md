@@ -5,9 +5,10 @@ Agentic Engineering — Disciplined Assistant Agent System for EMs and Developer
 ## What is neo?
 
 `neo` is the central, versioned home for the assets that power my agentic coding
-tools — primarily [Claude Code](https://claude.com/claude-code). Today it stores
-**skills** (reusable agent capabilities) and **hooks** (deterministic guardrails
-around tool calls); over time it will grow into more AI helpers.
+tools — [Claude Code](https://claude.com/claude-code), Codex and Cursor. Today it
+stores **skills** (reusable agent capabilities), **hooks** (deterministic
+guardrails around tool calls) and **plugins** (bundles of skills, hooks and MCP
+servers); over time it will grow into more AI helpers.
 
 Everything here is designed to be installed at the **user level** of the coding
 agent (`~/.claude` for Claude Code), so the assets are available in every project
@@ -16,8 +17,10 @@ you work on — not per-repository: skills are symlinked into `~/.claude/skills`
 the user-level configuration of each agent (`~/.claude/settings.json`,
 `~/.codex/hooks.json`, `~/.cursor/hooks.json`).
 
-Skills come in two sets, installed together: **own** skills, written here, and
-**external** skills, vendored from elsewhere and never edited by hand.
+Skills and plugins come in two sets, installed together: **own** ones, written
+here, and **external** ones, vendored from elsewhere and never edited by hand.
+Plugins are installed through each agent's own plugin mechanism, this
+repository being their marketplace.
 
 ## Who is it for?
 
@@ -41,7 +44,15 @@ neo/
 │   ├── hooks-config.sh
 │   ├── no-ai-attribution-on-commit/
 │   └── no-secrets-on-commit/
-├── scripts/          # externals.py (versions report), pinned gitleaks installer
+├── plugins/
+│   ├── plugins.json      # the plugins, their pinned release and the agents they target
+│   ├── plugins-config.sh # installs them for the agents present
+│   ├── own/              # plugins written here (none yet)
+│   └── external/         # plugins vendored from elsewhere — never edit by hand
+│       └── postman/
+├── .claude-plugin/ .agents/plugins/ .cursor-plugin/
+│                     # one marketplace.json per agent — generated, never edited
+├── scripts/          # externals.py (versions, marketplaces, plugin updates), pinned gitleaks installer
 └── skills/
     ├── skills-link.sh  # installs the union of own + external
     ├── own/            # skills written here
@@ -88,6 +99,15 @@ Vendored copies of skills maintained elsewhere. Their current versions are in
 | `archify`    | [archify.si](https://archify.si)                        | Turns requirements, Mermaid or code into architecture, workflow, sequence, data-flow, lifecycle, ERD, class, tree, timeline or waterfall diagrams, as standalone HTML with image, SVG and video export. |
 | `archify-pr` | [archify.si](https://archify.si)                        | Explains branch changes, diffs and pull requests with architecture, workflow, sequence, ERD or lifecycle diagrams. Requires `archify`. |
 | `pr-writer`  | [getsentry/skills](https://github.com/getsentry/skills) | Creates and updates GitHub pull requests (via the `gh` CLI) with consistent titles, descriptions, and issue references. |
+
+### Plugins catalog
+
+External plugins (`plugins/external/`), pinned to a release. Their current
+versions are in [EXTERNALS.md](EXTERNALS.md).
+
+| Plugin    | Source                                                                      | Agents                     | What it brings |
+| --------- | --------------------------------------------------------------------------- | -------------------------- | -------------- |
+| `postman` | [postmanlabs/postman-plugin](https://github.com/postmanlabs/postman-plugin) | Claude Code, Codex, Cursor | Postman from the agent: skills for collections, tests, mocks, documentation and code sync, a session-start hook and the remote Postman MCP server (`mcp.postman.com`). Sign in to Postman from each agent; no credential lives in this repository. |
 
 ### Hooks catalog
 
@@ -142,13 +162,13 @@ two approaches below.
 #### Option 1 — everything at once (automated, recommended)
 
 ```bash
-make sync-add      # symlink every skill + register every hook
-make sync-remove   # undo both (unlink skills + unregister hooks)
+make sync-add      # symlink every skill, register every hook, install every plugin
+make sync-remove   # undo all three
 ```
 
-`sync-add` runs `skills-link` and `hooks-add` together; `sync-remove` runs
-`skills-unlink` and `hooks-remove`. It installs only the user-level AI assets
-(skills and hooks) — the repo-settings automation is separate.
+`sync-add` runs `skills-link`, `hooks-add` and `plugins-add` together;
+`sync-remove` runs their three counterparts. It installs only the user-level AI
+assets — the repo-settings automation is separate.
 
 #### Option 2 — per asset (manual)
 
@@ -241,6 +261,35 @@ for the registration to take effect. Two agent-specific notes:
 - **Cursor** can also import Claude Code's hooks ("Include third-party
   plugins, skills, and other configs" in its settings). With that import on,
   each guard runs twice — harmless, but you can turn the import off.
+
+### Install the plugins
+
+**Option 1** (`make sync-add`) already does this; to manage the plugins on their
+own:
+
+```bash
+make plugins-add     # install every plugin, for the agents present
+make plugins-remove  # uninstall exactly those
+```
+
+This repository is the plugin marketplace of the three agents. An agent that is
+not installed is skipped.
+
+| Agent       | How a plugin is installed                                                               | After a `git pull`                |
+| ----------- | --------------------------------------------------------------------------------------- | --------------------------------- |
+| Claude Code | `claude plugin marketplace add <repo>` then `claude plugin install <name>@neo`           | read in place — nothing to redo   |
+| Codex       | `codex plugin marketplace add <repo>` then `codex plugin add <name>@neo`                 | re-run `make plugins-add`         |
+| Cursor      | copied into `~/.cursor/plugins/local/<name>` (Cursor ignores a symlink that leaves it)   | re-run `make plugins-add`         |
+
+A Cursor copy that was not installed from this repository is never overwritten:
+it is reported, and removing it is up to you. Hosted Cursor cloud agents do not
+load local plugins at all — add this repository as a marketplace on your Cursor
+account for those.
+
+`plugins/plugins.json` is the single source: the three `marketplace.json` files
+are generated from it by `make externals`, and `make plugins-update` vendors the
+latest stable release of each plugin (pre-releases are ignored) at its exact
+commit.
 
 ### External assets and their versions
 

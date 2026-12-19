@@ -1,0 +1,22 @@
+{
+  "marketplace": {
+    "name": "neo",
+    "owner": "gmocquet",
+    "description": "Plugins vendored in neo, the versioned home of my coding-agent assets."
+  },
+  "plugins": [
+    {
+      "name": "postman",
+      "description": "Postman for coding agents: API collections, environments, tests, mocks, documentation and code sync, through the Postman MCP server.",
+      "category": "Developer Tools",
+      "repository": "postmanlabs/postman-plugin",
+      "tag": "@postman/postman-plugin@0.11.2",
+      "commit": "b5e99a6e4d480f04ae07aefdf2515b64c9813770",
+      "agents": [
+        "claude",
+        "codex",
+        "cursor"
+      ]
+    }
+  ]
+}
