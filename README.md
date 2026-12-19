@@ -205,6 +205,7 @@ It is a thin front for the Makefile, usable from anywhere:
 | `neo update`   | `make update`      | pull the latest `main`, then reinstall everything               |
 | `neo sync`     | `make sync-add`    | install everything                                              |
 | `neo unsync`   | `make sync-remove` | remove everything this repository installed                     |
+| `neo version`  | `make version`     | print the release this checkout is on                           |
 | `neo versions` | `make versions`    | compare the repository with what each agent has installed       |
 | `neo home`     | —                  | print where the repository lives                                |
 | `neo`          | `make help`        | list every command; any other make target works the same way    |
@@ -218,7 +219,9 @@ neo update
 It fetches `main` over HTTPS — anonymous, so it works unattended and on a
 machine without your SSH setup — applies it as a fast-forward, then reruns
 `make sync-add`: skills follow at once through their symlinks, plugin copies are
-refreshed, hooks stay registered. A checkout that is on another branch or has
+refreshed, hooks stay registered. The release tags come along, so `neo version`
+tells which release the machine is on, for example `v0.3.1`, or
+`v0.3.1 (+2 commits)` on a checkout that is ahead of its last release. A checkout that is on another branch or has
 local changes is left exactly as it is, and one that diverged from `main` fails
 rather than being merged. There is no background job: add `neo update` to
 whatever script you already run to update your machine.
