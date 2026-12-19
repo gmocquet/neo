@@ -34,6 +34,20 @@
   pass — self-merge is allowed here (this overrides the global "never merge"
   guardrail for this repository only).
 
+## Specs (OpenSpec)
+
+- `openspec/specs/` is the contract of what neo must do. A change of behavior
+  goes through an OpenSpec change — propose, apply, archive — with the
+  `openspec-*` skills under `.agents/skills`; a pure refactor, tooling or
+  documentation change needs none.
+- Run OpenSpec through `bin/openspec`, which pins its version: never through a
+  global `openspec`, and wherever a skill says `openspec <command>`, run
+  `bin/openspec <command>`.
+- Never edit `.agents/skills/openspec*` by hand: they are generated, and
+  refreshed with `bin/openspec update`.
+- `make specs-validate` must pass before opening a pull request; it is part of
+  `make test`.
+
 ## Coding Guidelines
 
 - Keep changes simple and readable; follow DRY, KISS, and YAGNI.

@@ -38,6 +38,13 @@ neo/
 ├── EXTERNALS.md      # versions of the vendored assets — generated, never edited
 ├── bootstrap.sh      # one command for a new computer or a cloud session
 ├── bin/neo           # the `neo` command: neo update, neo sync, neo versions
+├── bin/openspec      # the OpenSpec CLI at its pinned version
+├── openspec/         # specs of what neo must do, and the archived changes behind them
+│   ├── config.yaml     # project constraints given to every OpenSpec artifact
+│   ├── specs/          # one spec per capability — the current contract
+│   └── changes/archive/  # each completed change: proposal, design, tasks, spec deltas
+├── .agents/skills/ .claude/skills/
+│                     # OpenSpec's own skills for working on this repo — generated
 ├── Makefile          # `make sync-add` — install the skills and hooks; `make test`
 ├── .github/
 │   ├── repo-settings/  # GitHub repo configuration as code (export / apply)
@@ -148,7 +155,7 @@ To use the assets, only `git`, `make` and `jq` are required: `gitleaks` is
 installed by the bootstrap when missing, and the agents you do not have are
 skipped. `uv`, `pre-commit` and `gh` are for working on this repository;
 [Node.js](https://nodejs.org) 22.20 or later is only needed to add or update an
-external skill.
+external skill and to run OpenSpec, which `make test` does.
 
 ### Install
 
@@ -424,14 +431,50 @@ The pull request stays as the trace, the merge is refused if it touches
 anything but the vendored trees and generated files, and reverting it undoes
 the update. Nothing reaches a machine until `main` is pulled there.
 
+### Specs and changes (OpenSpec)
+
+What neo must do is written down as specs, and every change of behavior goes
+through [OpenSpec](https://github.com/Fission-AI/OpenSpec): a proposal, the
+spec deltas, a design and a task list, then the implementation, then an archive
+that folds the deltas into the specs. The context of a change stays in the
+repository next to the code it produced.
+
+| Where                          | What                                                                  |
+| ------------------------------ | --------------------------------------------------------------------- |
+| `openspec/specs/<capability>/` | the current contract: requirements and their scenarios                |
+| `openspec/changes/<name>/`     | a change in progress                                                  |
+| `openspec/changes/archive/`    | completed changes, dated, with their proposal, design and tasks       |
+| `openspec/config.yaml`         | constraints every artifact must respect (public repo, bash 3.2, ...)  |
+
+OpenSpec is pinned: `bin/openspec` runs one exact version through `npx`, so the
+specs are always read and written by the version they were authored with, and
+no global install is needed (Node.js 22.20 or later).
+
+```bash
+bin/openspec list --specs     # the capabilities and their requirement counts
+bin/openspec list             # changes in progress
+make specs-validate           # every spec and change, strict mode — also part of make test
+```
+
+In an agent, the workflow is driven by the skills OpenSpec generated under
+`.agents/skills` (linked from `.claude/skills`): `openspec-propose` writes the
+planning artifacts, `openspec-apply-change` implements the tasks,
+`openspec-archive-change` closes the change. To upgrade OpenSpec, change the
+version in `bin/openspec`, run `bin/openspec update` to regenerate those
+skills, then `make specs-validate`.
+
+The first archived change, `unify-agent-stack`, records the work that split
+the skills in two sets and brought Codex, Cursor, plugins and automatic
+updates in. It was written after that work, from its plan.
+
 ### Run the tests
 
 ```bash
 make test
 ```
 
-It runs every `*tests.sh` suite (skills installer, hooks, scripts, externals
-report). The suites
+It runs every `*tests.sh` suite (skills installer, hooks, plugins, scripts,
+externals report, specs). The suites
 only touch throwaway directories — never your real `~/.claude` or
 `~/.agents` — and also run in CI on Linux and macOS for every pull request.
 

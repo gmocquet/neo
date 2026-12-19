@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# The OpenSpec CLI, at the version this repository is pinned to.
+#
+# Usage: bin/openspec <command> [...]
+#   bin/openspec list                    changes in progress
+#   bin/openspec list --specs            the specs and their requirement counts
+#   bin/openspec validate --all --strict what `make specs-validate` runs
+#
+# Run through npx, so no global install is needed and the specs are always
+# read and written by the version they were authored with. To upgrade, change
+# OPENSPEC_VERSION below, run `bin/openspec update` to refresh the generated
+# skills under .agents/skills, then `make specs-validate`.
+#
+# Usage statistics are off unless OPENSPEC_TELEMETRY is set otherwise.
+
+set -euo pipefail
+
+OPENSPEC_VERSION=2.4.1
+
+export OPENSPEC_TELEMETRY=${OPENSPEC_TELEMETRY:-0}
+exec npx --yes "@fission-ai/openspec@${OPENSPEC_VERSION}" "$@"
