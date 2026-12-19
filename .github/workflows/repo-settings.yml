@@ -32,8 +32,8 @@ jobs:
     if: github.ref != 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7.0.0
-      - uses: astral-sh/setup-uv@v8.3.2
+      - uses: actions/checkout@v7.0.1
+      - uses: astral-sh/setup-uv@v10.4.2
       - name: Show config drift
         env:
           GH_TOKEN: ${{ secrets.REPO_SETTINGS_TOKEN }}
@@ -60,8 +60,8 @@ jobs:
     concurrency:
       group: repo-settings
     steps:
-      - uses: actions/checkout@v7.0.0
-      - uses: astral-sh/setup-uv@v8.3.2
+      - uses: actions/checkout@v7.0.1
+      - uses: astral-sh/setup-uv@v10.4.2
       - name: Apply settings to the repo
         env:
           GH_TOKEN: ${{ secrets.REPO_SETTINGS_TOKEN }}

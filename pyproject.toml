@@ -2,11 +2,11 @@
 name = "neo"
 version = "0.0.0"
 description = "Central versioned home for AI coding-agent assets — skills and hooks."
-requires-python = "==3.14.6"
+requires-python = "==3.15.3"
 dependencies = []
 
 [dependency-groups]
-dev = ["pre-commit==4.6.0"]
+dev = ["pre-commit==4.7.0"]
 
 [tool.uv]
 package = false
