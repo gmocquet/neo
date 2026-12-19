@@ -1,30 +1,38 @@
-# Vendored assets are kept byte-identical to their upstream, so the formatting
-# hooks skip them; gitleaks still scans everything.
-exclude: ^(skills|plugins)/external/
-
 repos:
   # gitleaks scans the staged changes for secrets on every commit — the
   # contributor-facing counterpart of the no-secrets-on-commit agent guardrail.
+  # It takes no exclude: a commit touching nothing but vendored assets is
+  # scanned like any other.
   - repo: https://github.com/gitleaks/gitleaks
     rev: v8.30.1
     hooks:
       - id: gitleaks
 
+  # Vendored assets are kept byte-identical to their upstream, so each
+  # formatting hook skips them. The exclude is set hook by hook, never at the
+  # top level: a top-level exclude would also switch gitleaks off on a commit
+  # that only touches vendored assets.
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0
     hooks:
       - id: check-yaml
+        exclude: &vendored ^(skills|plugins)/external/
       - id: check-json
+        exclude: *vendored
       - id: end-of-file-fixer
         # Run only at the pre-commit stage
         stages: [pre-commit]
+        exclude: *vendored
       - id: trailing-whitespace
+        exclude: *vendored
 
   - repo: https://github.com/Lucas-C/pre-commit-hooks
     rev: v1.5.6
     hooks:
       - id: forbid-crlf
+        exclude: *vendored
       - id: remove-crlf
+        exclude: *vendored
 
   # actionlint lints GitHub Actions workflow files (.github/workflows/*.yml),
   # flagging expression/syntax errors and shell issues inside `run:` steps.
