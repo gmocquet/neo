@@ -43,7 +43,7 @@ repos:
 
   # Validate the repo-settings config against its JSON Schema.
   - repo: https://github.com/python-jsonschema/check-jsonschema
-    rev: 0.37.4
+    rev: 0.40.0
     hooks:
       - id: check-jsonschema
         name: Validate repo settings
