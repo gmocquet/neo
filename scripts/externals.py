@@ -5,6 +5,7 @@
     externals.py versions         compare the repository with what each agent has installed
     externals.py list             print the external assets as JSON
     externals.py update-plugins   vendor the latest stable release of every plugin
+    externals.py changes FILE     describe what changed since an earlier `list` output
 
 A version is never invented: it is read from the asset's own files or release
 tag, and an asset that declares none is identified by the commit it is pinned at.
@@ -306,6 +307,35 @@ def render(externals: list[External]) -> str:
     return HEADER + "\n".join(rows) + "\n"
 
 
+def describe_changes(before: list[dict], after: list[External]) -> str:
+    """Return the pull-request description of an update, from two `list` snapshots."""
+
+    def label(item: dict) -> str:
+        version = item["version"].split(" (")[0]
+        return item["pin"] if version == UNDECLARED else version
+
+    old = {item["name"]: item for item in before}
+    new = {item.name: asdict(item) for item in after}
+    lines = []
+    for name in sorted(old.keys() | new.keys()):
+        if name not in old:
+            lines.append(f"- `{name}` added at {label(new[name])}")
+        elif name not in new:
+            lines.append(f"- `{name}` removed")
+        elif label(old[name]) != label(new[name]):
+            lines.append(f"- `{name}` {label(old[name])} → {label(new[name])}")
+        elif old[name]["pin"] != new[name]["pin"]:
+            lines.append(f"- `{name}` {label(new[name])}, new revision `{new[name]['pin']}`")
+    summary = "\n".join(lines) or "No version changed: only generated files were refreshed."
+    return (
+        "Update the vendored skills and plugins to their latest upstream versions.\n\n"
+        f"{summary}\n\n"
+        "Opened by the `external-update` workflow, which scanned the vendored copies with "
+        "gitleaks and regenerated `EXTERNALS.md` and the plugin marketplaces. The update only "
+        "touches the vendored trees and those generated files.\n"
+    )
+
+
 def generated_files(root: Path) -> dict[Path, str]:
     return {REPORT: render(collect(root)), **marketplaces(root)}
 
@@ -442,9 +472,16 @@ def versions(root: Path) -> str:
 def main(argv: list[str] | None = None, root: Path = REPO_ROOT) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(
-        "command", choices=["generate", "check", "versions", "list", "update-plugins"]
+        "command", choices=["generate", "check", "versions", "list", "update-plugins", "changes"]
     )
-    command = parser.parse_args(argv).command
+    parser.add_argument("snapshot", nargs="?", help="for changes: an earlier `list` output")
+    arguments = parser.parse_args(argv)
+    command = arguments.command
+    if command == "changes":
+        if not arguments.snapshot:
+            parser.error("changes needs the path of an earlier `list` output")
+        print(describe_changes(read_json(Path(arguments.snapshot)), collect(root)), end="")
+        return 0
     if command == "update-plugins":
         for change in update_plugins(root):
             print(f"UPDATE  {change}")
