@@ -17,4 +17,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
+      # uv is installed here, as in the other workflows: the one the action
+      # below would install lags behind, and an older uv does not know the
+      # Python release the project requires.
+      - uses: astral-sh/setup-uv@v10.4.2
       - uses: tox-dev/action-pre-commit-uv@v1.1.2
