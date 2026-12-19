@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# neo — drive this repository's install from anywhere.
+#
+# Usage: neo [command]
+#   neo update     pull the latest main, then reinstall everything
+#   neo sync       install everything (skills, hooks, plugins)
+#   neo unsync     remove everything this repository installed
+#   neo versions   compare the repository with what each agent has installed
+#   neo home       print where the repository lives
+#   neo            list every command
+#
+# A thin front for the Makefile, so nothing is implemented twice: `neo <command>`
+# runs the make target of the same name, sync and unsync being shorter names
+# for sync-add and sync-remove. The repository is found from this script's own
+# location, following the symlink that `make neo-link` puts in ~/bin.
+
+set -euo pipefail
+
+resolve() { # $1 = path; follows symlinks down to the real file
+  local path=$1 target
+  while [[ -L "$path" ]]; do
+    target=$(readlink "$path")
+    [[ "$target" == /* ]] || target="$(dirname "$path")/$target"
+    path=$target
+  done
+  echo "$path"
+}
+
+NEO_HOME=$(cd "$(dirname "$(resolve "${BASH_SOURCE[0]}")")/.." && pwd)
+
+command=${1:-help}
+[[ $# -eq 0 ]] || shift
+case "$command" in
+  home)
+    echo "$NEO_HOME"
+    exit 0
+    ;;
+  sync) command=sync-add ;;
+  unsync) command=sync-remove ;;
+esac
+exec make --no-print-directory -C "$NEO_HOME" "$command" "$@"

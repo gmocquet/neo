@@ -3,10 +3,14 @@
 ## Project Context
 
 - `neo` is the central, versioned home for AI coding-agent assets — skills
-  (under `skills/`) and hooks acting as guardrails (under `hooks/`), with more
-  helpers over time — installed at the user level of the coding agent: skills are
-  symlinked into `~/.claude/skills` and `~/.agents/skills` by `make skills-link`,
-  hooks are registered in `~/.claude/settings.json` by `make hooks-add`.
+  (under `skills/`), hooks acting as guardrails (under `hooks/`) and plugins
+  (under `plugins/`), with more helpers over time — installed at the user level
+  of Claude Code, Codex and Cursor by `make sync-add`: skills are symlinked into
+  `~/.claude/skills` and `~/.agents/skills`, hooks are registered in each
+  agent's configuration (`~/.claude/settings.json`, `~/.codex/hooks.json`,
+  `~/.cursor/hooks.json`), plugins go through each agent's own plugin mechanism.
+  `bootstrap.sh` does it on a new machine or in a cloud session, and
+  `neo update` (`bin/neo`, a thin front for the Makefile) keeps a machine current.
 - Skills are split in two sets installed together: `skills/own/` holds the
   skills written here, `skills/external/` holds skills vendored from elsewhere.
   Plugins follow the same split under `plugins/own/` and `plugins/external/`,
@@ -22,8 +26,9 @@
   staged changes before any `git commit` and blocks the commit on detection.
 - Repo: the git repo is rooted at the directory containing this file; skill work
   happens here, and Claude Code consumes the skills from `~/.claude/skills` via
-  symlinks. Remote: `github.com:gmocquet/neo.git`, branch `main`, direct commits
-  (no PRs required for this personal repo).
+  symlinks. Remote: `github.com:gmocquet/neo.git`, branch `main`, protected by a
+  ruleset: every change goes through a pull request, squash-merged once the
+  `pre-commit` check passes — one concern per pull request.
 - Use the GitHub CLI (`gh`) to automate updates on this repo: create commits and
   PRs following conventional commits, and merge those PRs yourself once checks
   pass — self-merge is allowed here (this overrides the global "never merge"
@@ -32,7 +37,13 @@
 ## Coding Guidelines
 
 - Keep changes simple and readable; follow DRY, KISS, and YAGNI.
-- Add tests for all new features and bug fixes.
+- Add tests for all new features and bug fixes. `make test` runs every
+  `*tests.sh` suite; CI runs it on Linux and macOS.
+- Shell scripts must run under bash 3.2 (the macOS system shell) as well as on
+  Linux.
+- A test only ever touches throwaway directories: it overrides `HOME` and the
+  target variables of the script under test, replaces agent CLIs with stubs, and
+  disables commit signing in any git repository it creates.
 - Don't add inline comments unless it's needed or you have been asked to.
 - Avoid imports inside functions unless necessary.
 

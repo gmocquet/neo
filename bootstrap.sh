@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Install neo on a new computer or in a cloud session, with one command:
+#
+#   git clone --depth 1 https://github.com/gmocquet/neo.git ~/.neo && ~/.neo/bootstrap.sh
+#
+# Checks the tools the install relies on, installs the pinned gitleaks when it
+# is missing — the no-secrets-on-commit hook blocks every commit without it —
+# then installs everything (skills, hooks, plugins) for the agents present.
+
+set -euo pipefail
+
+NEO_HOME=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+
+main() {
+  local tool missing="" bin_dir
+  for tool in git make jq; do
+    command -v "$tool" >/dev/null 2>&1 || missing="$missing $tool"
+  done
+  if [[ -n "$missing" ]]; then
+    echo "ERROR  missing required tool(s):$missing — install them, then run this script again." >&2
+    echo "       jq matters most: without it the hooks cannot read a tool call and let everything through." >&2
+    return 1
+  fi
+
+  # A directory already on the PATH when possible, so the hook finds gitleaks.
+  bin_dir=/usr/local/bin
+  [[ -w "$bin_dir" ]] || bin_dir="$HOME/.local/bin"
+  "$NEO_HOME/scripts/install-gitleaks.sh" "$bin_dir"
+  if ! command -v gitleaks >/dev/null 2>&1; then
+    echo "NOTE    add $bin_dir to your PATH: until then the no-secrets-on-commit hook blocks every commit."
+  fi
+
+  make --no-print-directory -C "$NEO_HOME" sync-add
+}
+
+main "$@"; exit $?

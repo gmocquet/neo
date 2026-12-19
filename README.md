@@ -36,6 +36,8 @@ repository being their marketplace.
 neo/
 ├── AGENTS.md         # directives for AI coding agents working on this repo
 ├── EXTERNALS.md      # versions of the vendored assets — generated, never edited
+├── bootstrap.sh      # one command for a new computer or a cloud session
+├── bin/neo           # the `neo` command: neo update, neo sync, neo versions
 ├── Makefile          # `make sync-add` — install the skills and hooks; `make test`
 ├── .github/
 │   ├── repo-settings/  # GitHub repo configuration as code (export / apply)
@@ -52,7 +54,7 @@ neo/
 │       └── postman/
 ├── .claude-plugin/ .agents/plugins/ .cursor-plugin/
 │                     # one marketplace.json per agent — generated, never edited
-├── scripts/          # externals.py (versions, marketplaces, plugin updates), pinned gitleaks installer
+├── scripts/          # externals.py (versions, marketplaces, plugin updates), update.sh, pinned gitleaks installer
 └── skills/
     ├── skills-link.sh  # installs the union of own + external
     ├── own/            # skills written here
@@ -142,33 +144,95 @@ Install instructions are provided per OS (Linux and Windows will come later).
 | [`pre-commit`](https://pre-commit.com)              | Git hooks manager for this repository's `.pre-commit-config.yaml` checks (contributors only) — pinned locally in `pyproject.toml` / `uv.lock`, run via `uv`, no separate install | provided by `uv` (`make pre-commit-install`) |
 | [`uv`](https://docs.astral.sh/uv/)                  | Python toolchain — runs the repo-settings automation and the project's pinned `pre-commit` (installs their pinned Python and deps) | `brew install uv`              |
 
+To use the assets, only `git`, `make` and `jq` are required: `gitleaks` is
+installed by the bootstrap when missing, and the agents you do not have are
+skipped. `uv`, `pre-commit` and `gh` are for working on this repository;
+[Node.js](https://nodejs.org) 22.20 or later is only needed to add or update an
+external skill.
+
 ### Install
 
-Clone the repository and bootstrap the local environment:
+One command, the same on a new computer and in a cloud session:
 
 ```bash
-git clone git@github.com:gmocquet/neo.git
-cd neo
+git clone --depth 1 https://github.com/gmocquet/neo.git ~/.neo && ~/.neo/bootstrap.sh
+```
+
+`bootstrap.sh` checks the required tools, installs the pinned gitleaks when it
+is missing (the `no-secrets-on-commit` hook blocks every commit without it),
+then runs `make sync-add`. Everything else in this section is what that command
+does, piece by piece.
+
+To work on the repository itself, clone it where you like and set up the
+toolchain once — pinned Python dependencies and git hooks:
+
+```bash
+git clone git@github.com:gmocquet/neo.git && cd neo
 make init
 ```
 
-`make init` sets up the local toolchain — it installs the pinned Python
-dependencies (`uv sync`) and the project's git hooks (`make pre-commit-install`).
-Run it once after cloning.
-
-Then install the AI assets (skills + hooks) at the user level, using **one** of the
-two approaches below.
+Then install the AI assets at the user level, using **one** of the two
+approaches below.
 
 #### Option 1 — everything at once (automated, recommended)
 
 ```bash
 make sync-add      # symlink every skill, register every hook, install every plugin
-make sync-remove   # undo all three
+make sync-remove   # undo all of it
 ```
 
-`sync-add` runs `skills-link`, `hooks-add` and `plugins-add` together;
-`sync-remove` runs their three counterparts. It installs only the user-level AI
-assets — the repo-settings automation is separate.
+`sync-add` runs `skills-link`, `hooks-add`, `plugins-add` and `neo-link`
+together; `sync-remove` runs their counterparts. It installs only the
+user-level AI assets — the repo-settings automation is separate.
+
+### The `neo` command
+
+`make sync-add` also links `bin/neo` into `~/bin` when that directory exists
+(`NEO_BIN_DIR` picks another one; a `neo` already there is never overwritten).
+It is a thin front for the Makefile, usable from anywhere:
+
+| Command        | Runs               | What it does                                                    |
+| -------------- | ------------------ | --------------------------------------------------------------- |
+| `neo update`   | `make update`      | pull the latest `main`, then reinstall everything               |
+| `neo sync`     | `make sync-add`    | install everything                                              |
+| `neo unsync`   | `make sync-remove` | remove everything this repository installed                     |
+| `neo versions` | `make versions`    | compare the repository with what each agent has installed       |
+| `neo home`     | —                  | print where the repository lives                                |
+| `neo`          | `make help`        | list every command; any other make target works the same way    |
+
+### Keep a machine up to date
+
+```bash
+neo update
+```
+
+It fetches `main` over HTTPS — anonymous, so it works unattended and on a
+machine without your SSH setup — applies it as a fast-forward, then reruns
+`make sync-add`: skills follow at once through their symlinks, plugin copies are
+refreshed, hooks stay registered. A checkout that is on another branch or has
+local changes is left exactly as it is, and one that diverged from `main` fails
+rather than being merged. There is no background job: add `neo update` to
+whatever script you already run to update your machine.
+
+### Cloud sessions
+
+No cloud product carries your personal settings over, so paste the install
+command into the setup script of each environment:
+
+```bash
+git clone --depth 1 https://github.com/gmocquet/neo.git ~/.neo && ~/.neo/bootstrap.sh
+```
+
+| Product     | Where the script goes                                   | What to expect                                                                                                    |
+| ----------- | ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| Claude Code | the environment's setup script                          | skills, hooks and plugins installed this way are **to be confirmed** on a first session                           |
+| Codex       | the environment's setup script                          | user-level skills and hooks are **to be confirmed**; internet is cut after setup by default                        |
+| Cursor      | the dashboard, or `.cursor/environment.json` in a repo  | user-level hooks are **not** loaded and local plugins neither: add this repository as a marketplace on your account |
+
+Environments are cached, so an update can take a day or two to show up. Where
+a product ignores user-level assets, the fallback is to install them in the
+working repository (`.claude/skills`, `.agents/skills`, `.cursor/hooks.json`).
+For the Postman plugin, allow `mcp.postman.com` in the network rules.
 
 #### Option 2 — per asset (manual)
 
@@ -462,6 +526,9 @@ storage is scripted for reproducibility.
 
 ## Roadmap
 
-- **Hooks & guardrails** — first one shipped (`no-secrets-on-commit`); more reusable
-  hooks around tool calls and agent lifecycle, and more safety policies, to come
+- **Cloud** — confirm on a real session of each product which user-level assets
+  load, and fall back to per-repository installs where they do not
+- **Own plugins** — `plugins/own/` is ready and empty
+- **Hooks & guardrails** — two shipped; more reusable hooks around tool calls and
+  agent lifecycle, and more safety policies, to come
 - More helpers and AI features as they prove useful across projects
