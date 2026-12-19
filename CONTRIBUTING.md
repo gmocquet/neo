@@ -70,7 +70,7 @@ operation, such as refreshing generated documentation, would be added.
 
 After a merge, `main` gains the release commit a minute or so later, so a local
 `main` is one commit behind: `git pull`, or `neo update` on a machine that only
-uses neo.
+uses neo. `neo version` prints the release a checkout is on.
 
 `CHANGELOG.md` is written by the workflow. Do not edit it by hand.
 

@@ -89,6 +89,7 @@ check "neo update runs the update target"      runs "update" update
 check "neo sync is short for sync-add"         runs "sync-add" sync
 check "neo unsync is short for sync-remove"    runs "sync-remove" unsync
 check "neo versions runs the versions target"  runs "versions" versions
+check "neo version runs the version target"    runs "version" version
 check "neo alone lists the commands"           runs "help"
 check "extra arguments reach make"             runs "versions CLAUDE_SKILLS_DIR=/x" versions CLAUDE_SKILLS_DIR=/x
 

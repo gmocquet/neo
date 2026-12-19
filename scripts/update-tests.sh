@@ -110,6 +110,20 @@ update
 check "a diverged checkout fails"                 test "$UPDATE_EXIT" != 0
 check "a diverged checkout is not merged"         test "$(head_of "$CHECKOUT")" = "$BEFORE" -a "$(syncs)" = 0
 
+# 8. the release tags come along, and only the main branch is merged
+new_case tags
+repo -C "$UPSTREAM" tag v0.0.1
+publish notes.txt "second"
+repo -C "$UPSTREAM" tag -a v0.0.2 -m "second release"
+repo -C "$UPSTREAM" checkout -q -b side
+publish side.txt "not on main"
+repo -C "$UPSTREAM" tag v9.9.9
+repo -C "$UPSTREAM" checkout -q main
+update
+check "the update brings the release tags"         test "$(git -C "$CHECKOUT" tag --list 'v0.*' | tr '\n' ' ')" = "v0.0.1 v0.0.2 "
+check "only the main branch is merged"             test "$(head_of "$CHECKOUT")" = "$(head_of "$UPSTREAM")" -a ! -e "$CHECKOUT/side.txt"
+check "a remote without release still updates"     test "$UPDATE_EXIT" = 0
+
 # 7. the update survives replacing its own script
 new_case selfupdate
 printf '\necho "from the new version"\n' >> "$UPSTREAM/scripts/update.sh"
