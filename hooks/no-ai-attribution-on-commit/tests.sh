@@ -58,6 +58,39 @@ assert_guard "gh pr edit with generated-with body is blocked" 2 \
 assert_guard "clean gh pr create passes" 0 \
   'gh pr create --title "feat: x" --body "Adds X end to end."'
 
+verdict() { # $1 = tool name, $2 = tool command; sets VERDICT_OUT (the guard's stdout) and VERDICT_EXIT
+  VERDICT_OUT=$(jq -n --arg tool "$1" --arg cmd "$2" \
+    '{tool_name: $tool, tool_input: {command: $cmd}, cwd: "/tmp"}' | bash "$GUARD" 2>/dev/null)
+  VERDICT_EXIT=$?
+}
+
+assert_verdict() { # $1 = test name, $2 = expected exit code, $3 = expected stdout ("deny" = a JSON deny verdict with a reason)
+  local actual_out=$VERDICT_OUT
+  if [[ "$3" == deny ]]; then
+    actual_out=$(jq -r 'select(.agent_message != "") | .permission' <<<"$VERDICT_OUT" 2>/dev/null)
+  fi
+  if [[ "$VERDICT_EXIT" -eq "$2" && "$actual_out" == "$3" ]]; then
+    echo "PASS  $1"
+    PASS=$((PASS + 1))
+  else
+    echo "FAIL  $1 — expected exit $2 and stdout '$3', got exit $VERDICT_EXIT and stdout '$VERDICT_OUT'"
+    FAIL=$((FAIL + 1))
+  fi
+}
+
+# Cursor names the shell tool "Shell" and reads a JSON verdict on stdout;
+# Claude Code and Codex ("Bash") read the exit code and expect no stdout.
+verdict Bash 'git commit -m "feat(auth): add SSO login"'
+assert_verdict "claude/codex: allowed commit prints nothing" 0 ''
+verdict Shell 'ls -la'
+assert_verdict "cursor: non-commit command answers allow"    0 '{"permission":"allow"}'
+verdict Shell 'git commit -m "feat(auth): add SSO login"'
+assert_verdict "cursor: clean commit answers allow"          0 '{"permission":"allow"}'
+verdict Shell 'gh pr edit 42 --body "Generated with Claude Code"'
+assert_verdict "cursor: attribution answers deny"            2 deny
+verdict Read 'gh pr edit 42 --body "Generated with Claude Code"'
+assert_verdict "a non-shell tool is ignored"                 0 ''
+
 echo "----"
 echo "$PASS passed, $FAIL failed"
 [[ "$FAIL" -eq 0 ]]

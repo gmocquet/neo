@@ -52,10 +52,10 @@ skills-link: ## Symlink every skill (own + external) into ~/.claude/skills and ~
 skills-unlink: ## Remove the skill symlinks installed by `make skills-link`
 	@"$(CURDIR)/skills/skills-link.sh" unlink
 
-hooks-add: ## Register this repo's hooks in the user's Claude Code settings (jq merge, existing config preserved)
+hooks-add: ## Register this repo's hooks for Claude Code, Codex and Cursor (jq merge, existing config preserved)
 	@"$(CURDIR)/hooks/hooks-config.sh" add
 
-hooks-remove: ## Unregister this repo's hooks from the user's Claude Code settings (other hooks and keys preserved)
+hooks-remove: ## Unregister this repo's hooks from the three agents (other hooks and keys preserved)
 	@"$(CURDIR)/hooks/hooks-config.sh" remove
 
 pre-commit-install: ## Install the pre-commit, commit-msg, and pre-push git hooks using the project's pinned pre-commit

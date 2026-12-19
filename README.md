@@ -13,7 +13,8 @@ Everything here is designed to be installed at the **user level** of the coding
 agent (`~/.claude` for Claude Code), so the assets are available in every project
 you work on — not per-repository: skills are symlinked into `~/.claude/skills`
 (Claude Code) and `~/.agents/skills` (Codex, Cursor), hooks are registered in
-`~/.claude/settings.json`.
+the user-level configuration of each agent (`~/.claude/settings.json`,
+`~/.codex/hooks.json`, `~/.cursor/hooks.json`).
 
 Skills come in two sets, installed together: **own** skills, written here, and
 **external** skills, vendored from elsewhere and never edited by hand.
@@ -82,13 +83,15 @@ neo/
 ### Hooks catalog
 
 Hooks are deterministic guardrails: unlike an instruction in `AGENTS.md` (which the
-model can forget or misapply), a hook is a script the Claude Code harness runs on
-every matching tool call — its verdict is enforced, not suggested.
+model can forget or misapply), a hook is a script the agent's harness runs on
+every matching tool call — its verdict is enforced, not suggested. The same
+scripts serve Claude Code, Codex and Cursor: `hooks/hook-lib.sh` absorbs the
+differences between their input and output contracts.
 
 | Hook                   | Event               | What it does                                                                                                                                                                                                                                 |
 | ---------------------- | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `no-secrets-on-commit` | `PreToolUse` (Bash) | Blocks any agent `git commit` when [gitleaks](https://gitleaks.io) finds a secret in the staged changes (fail-closed if gitleaks is missing). Known-fake credentials can be allowlisted per repo via `.gitleaks.toml` or a `gitleaks:allow` comment. |
-| `no-ai-attribution-on-commit` | `PreToolUse` (Bash) | Blocks `git commit` and `gh pr create/edit` commands whose message or description carries an AI attribution (`Co-Authored-By: Claude`, "Generated with Claude Code", "Powered by Claude", ...). A plain mention of Claude Code in a message is not affected. |
+| `no-secrets-on-commit` | before a shell command | Blocks any agent `git commit` when [gitleaks](https://gitleaks.io) finds a secret in the staged changes (fail-closed if gitleaks is missing). Known-fake credentials can be allowlisted per repo via `.gitleaks.toml` or a `gitleaks:allow` comment. |
+| `no-ai-attribution-on-commit` | before a shell command | Blocks `git commit` and `gh pr create/edit` commands whose message or description carries an AI attribution (`Co-Authored-By: Claude`, "Generated with Claude Code", "Powered by Claude", ...). A plain mention of Claude Code in a message is not affected. |
 
 ## Getting started
 
@@ -199,23 +202,36 @@ hooks for the `pre-commit`, `commit-msg`, and `pre-push` stages. It only require
 ### Enable the hooks
 
 Unlike skills, hooks are not discovered from a directory: they are registered in
-Claude Code settings — `~/.claude/settings.json` (user scope, so the guardrails
-protect **every** repository you work on). **Option 1** (`make sync-add`) already
-does this; the targets below are **Option 2**, for managing the hooks on their own:
+the user-level configuration of each agent, so the guardrails protect **every**
+repository you work on. **Option 1** (`make sync-add`) already does this; the
+targets below are **Option 2**, for managing the hooks on their own:
 
 ```bash
-make hooks-add     # register every hook of this repo
+make hooks-add     # register every hook of this repo, for the three agents
 make hooks-remove  # unregister exactly those hooks
 ```
 
-Both targets edit the settings file surgically with `jq` (each hook declares
-itself in a `hook.json` manifest): the file is created if missing, the rest of
-your configuration is never touched, `hooks-add` is idempotent, and
-`hooks-remove` only deletes entries pointing into this repository. The target
-file can be overridden with `CLAUDE_SETTINGS_FILE=/path/to/settings.json`.
+| Agent       | File                      | Override               | Shell tool | Verdict                           |
+| ----------- | ------------------------- | ---------------------- | ---------- | --------------------------------- |
+| Claude Code | `~/.claude/settings.json` | `CLAUDE_SETTINGS_FILE` | `Bash`     | exit code (2 blocks)              |
+| Codex       | `~/.codex/hooks.json`     | `CODEX_HOOKS_FILE`     | `Bash`     | exit code (2 blocks)              |
+| Cursor      | `~/.cursor/hooks.json`    | `CURSOR_HOOKS_FILE`    | `Shell`    | JSON on stdout (exit 2 blocks too) |
 
-Hooks are loaded at session startup: restart Claude Code (or start a new session)
-for the registration to take effect.
+Both targets edit each file surgically with `jq` (each hook declares itself in
+a `hook.json` manifest, translated to each agent's layout): the file is created
+if missing, the rest of your configuration is never touched, `hooks-add` is
+idempotent, and `hooks-remove` only deletes entries pointing into this
+repository.
+
+Hooks are loaded at session startup: restart the agent (or start a new session)
+for the registration to take effect. Two agent-specific notes:
+
+- **Codex** runs a hook only once you have reviewed and trusted it: run
+  `/hooks` in Codex after the first install, and again whenever a hook
+  definition changes.
+- **Cursor** can also import Claude Code's hooks ("Include third-party
+  plugins, skills, and other configs" in its settings). With that import on,
+  each guard runs twice — harmless, but you can turn the import off.
 
 ### Run the tests
 

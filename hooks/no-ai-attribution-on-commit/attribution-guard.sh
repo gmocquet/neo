@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Claude Code PreToolUse hook: block `git commit` and `gh pr create/edit`
-# commands whose message or description carries an AI attribution
-# (Co-Authored-By: Claude, "Generated with Claude Code", "Powered by Claude", ...).
+# Pre-tool-use hook for Claude Code, Codex and Cursor: block `git commit` and
+# `gh pr create/edit` commands whose message or description carries an AI
+# attribution (Co-Authored-By: Claude, "Generated with Claude Code", "Powered
+# by Claude", ...).
 #
-# Contract (https://docs.claude.com/en/docs/claude-code/hooks):
-#   - receives the tool-call JSON on stdin;
-#   - exit 0 allows the tool call;
-#   - exit 2 blocks it, and stderr is fed back to the agent.
+# The input/output contract of each agent is handled by ../hook-lib.sh: the
+# tool call arrives as JSON on stdin, exit 0 allows it and exit 2 blocks it
+# with the reason fed back to the agent.
 #
 # The check runs on the command string itself, which is where agents put the
 # message (`git commit -m ...`, `gh pr create --body ...`). A message edited
@@ -14,6 +14,9 @@
 # the threat model is the agent authoring the attribution inline.
 
 set -u
+
+# shellcheck source=../hook-lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/../hook-lib.sh"
 
 # Attribution-specific phrasings only — a plain mention of Claude/Claude Code
 # in a commit message must NOT trigger.
@@ -42,23 +45,18 @@ find_attribution() { # prints the first matching pattern, returns 1 if none matc
 }
 
 main() {
-  local input tool_name command matched
-  input=$(cat)
-  tool_name=$(jq -r '.tool_name // empty' <<<"$input")
-  [[ "$tool_name" == "Bash" ]] || return 0
-  command=$(jq -r '.tool_input.command // empty' <<<"$input")
-  is_commit_or_pr "$command" || return 0
-  if matched=$(find_attribution "$command"); then
-    {
-      echo "no-ai-attribution-on-commit: AI attribution detected — command blocked."
-      echo "Matched pattern: $matched"
-      echo "This repository's convention (see AGENTS.md) forbids AI attribution in commits and PRs:"
-      echo "no 'Co-Authored-By: Claude', no 'Generated with Claude Code', no 'Powered by Claude'."
-      echo "Rewrite the message without the attribution, then retry."
-    } >&2
-    return 2
+  local matched
+  hook_read
+  [[ -n "$HOOK_AGENT" ]] || return 0
+  if is_commit_or_pr "$HOOK_COMMAND" && matched=$(find_attribution "$HOOK_COMMAND"); then
+    hook_deny "no-ai-attribution-on-commit: AI attribution detected — command blocked.
+Matched pattern: $matched
+This repository's convention (see AGENTS.md) forbids AI attribution in commits and PRs:
+no 'Co-Authored-By: Claude', no 'Generated with Claude Code', no 'Powered by Claude'.
+Rewrite the message without the attribution, then retry."
+  else
+    hook_allow
   fi
-  return 0
 }
 
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
