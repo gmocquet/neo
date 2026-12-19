@@ -5,6 +5,7 @@
 #   neo update     pull the latest main, then reinstall everything
 #   neo sync       install everything (skills, hooks, plugins)
 #   neo unsync     remove everything this repository installed
+#   neo version    print the release this checkout is on
 #   neo versions   compare the repository with what each agent has installed
 #   neo home       print where the repository lives
 #   neo            list every command

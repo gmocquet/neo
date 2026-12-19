@@ -30,7 +30,7 @@ UPDATE_TOKEN_SECRET := NEO_UPDATE_TOKEN
 UPDATE_TOKEN_URL := https://github.com/settings/personal-access-tokens/new?name=ci-gh-pat-update-$(REPO_NAME)&description=Lets%20the%20external-update%20workflow%20of%20$(REPO_NAME)%20open%20and%20merge%20its%20weekly%20update%20pull%20request.&target_name=$(REPO_OWNER)&expires_in=none&contents=write&pull_requests=write
 
 .DEFAULT_GOAL := help
-.PHONY: help init test sync-add sync-remove update neo-link neo-unlink skills-link skills-unlink hooks-add hooks-remove plugins-add plugins-remove plugins-update externals externals-check externals-update externals-token-set externals-token-delete specs-validate versions pre-commit-install repo-settings-export repo-settings-validate repo-settings-diff repo-settings-apply repo-settings-token-set repo-settings-token-status repo-settings-token-delete
+.PHONY: help init test sync-add sync-remove version update neo-link neo-unlink skills-link skills-unlink hooks-add hooks-remove plugins-add plugins-remove plugins-update externals externals-check externals-update externals-token-set externals-token-delete specs-validate versions pre-commit-install repo-settings-export repo-settings-validate repo-settings-diff repo-settings-apply repo-settings-token-set repo-settings-token-status repo-settings-token-delete
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  %-24s %s\n", $$1, $$2}'
@@ -51,6 +51,9 @@ sync-add: skills-link hooks-add plugins-add neo-link ## Install every AI asset a
 
 sync-remove: skills-unlink hooks-remove plugins-remove neo-unlink ## Remove everything installed by sync-add
 	@echo "sync-remove: skills unlinked, hooks unregistered, plugins uninstalled."
+
+version: ## Show the release this checkout is on, and how many commits it holds after it
+	@"$(CURDIR)/scripts/version.sh"
 
 update: ## Pull the latest main over HTTPS (fast-forward only), then reinstall everything; a modified checkout is left alone
 	@"$(CURDIR)/scripts/update.sh"
