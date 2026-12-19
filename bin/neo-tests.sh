@@ -1,0 +1,97 @@
+#!/usr/bin/env bash
+# Test suite for the neo command and neo-link.sh. Run: bash neo-tests.sh
+# Links into throwaway directories via NEO_BIN_DIR and replaces `make` with a
+# stub that records how it is called; never touches the real ~/bin and never
+# installs anything.
+
+set -u
+
+SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+REPO_ROOT=$(cd "$SCRIPT_DIR/.." && pwd)
+NEO="$SCRIPT_DIR/neo"
+LINKER="$SCRIPT_DIR/neo-link.sh"
+TMP_ROOT=$(cd "$(mktemp -d)" && pwd -P)
+trap 'rm -rf "$TMP_ROOT"' EXIT
+export HOME="$TMP_ROOT/home"
+
+PASS=0
+FAIL=0
+
+check() { # $1 = test name, $2... = command that must succeed
+  local name=$1
+  shift
+  if "$@" >/dev/null 2>&1; then
+    echo "PASS  $name"
+    PASS=$((PASS + 1))
+  else
+    echo "FAIL  $name — command: $*"
+    FAIL=$((FAIL + 1))
+  fi
+}
+
+linker() { # $1 = link|unlink, $2 = bin directory
+  NEO_BIN_DIR="$2" bash "$LINKER" "$1"
+}
+
+# --- neo-link.sh -----------------------------------------------------------
+
+BIN="$TMP_ROOT/bin"
+mkdir -p "$BIN"
+linker link "$BIN" >/dev/null
+check "link installs the command"              test "$(readlink "$BIN/neo")" = "$NEO"
+linker link "$BIN" >/dev/null
+check "link is idempotent"                     test "$(ls "$BIN")" = neo
+
+linker link "$TMP_ROOT/no-such-dir" >/dev/null
+check "a missing directory is never created"   test ! -e "$TMP_ROOT/no-such-dir"
+
+FOREIGN="$TMP_ROOT/foreign"
+mkdir -p "$FOREIGN"
+echo "someone else's neo" > "$FOREIGN/neo"
+linker link "$FOREIGN" >/dev/null
+check "a foreign command is never overwritten" test "$(cat "$FOREIGN/neo")" = "someone else's neo"
+linker unlink "$FOREIGN" >/dev/null
+check "unlink keeps a foreign command"         test -f "$FOREIGN/neo"
+
+DANGLING="$TMP_ROOT/dangling"
+mkdir -p "$DANGLING"
+ln -s "$TMP_ROOT/gone" "$DANGLING/neo"
+linker link "$DANGLING" >/dev/null
+check "a dangling link is replaced"            test "$(readlink "$DANGLING/neo")" = "$NEO"
+
+linker unlink "$BIN" >/dev/null
+check "unlink removes the command"             test ! -e "$BIN/neo" -a ! -L "$BIN/neo"
+linker unlink "$BIN" >/dev/null
+check "unlink is idempotent"                   test -z "$(ls "$BIN")"
+
+# --- neo -------------------------------------------------------------------
+
+# Reached through a chain of symlinks, the second one relative, as from ~/bin.
+linker link "$BIN" >/dev/null
+mkdir -p "$TMP_ROOT/path"
+ln -s ../bin/neo "$TMP_ROOT/path/neo"
+check "neo finds the repository through symlinks" test "$("$TMP_ROOT/path/neo" home)" = "$REPO_ROOT"
+
+STUBS="$TMP_ROOT/stubs"
+mkdir -p "$STUBS"
+printf '#!/usr/bin/env bash\necho "$*" > "$CALL"\n' > "$STUBS/make"
+chmod +x "$STUBS/make"
+export CALL="$TMP_ROOT/call"
+
+runs() { # $1 = expected make arguments, $2... = neo arguments
+  local expected=$1
+  shift
+  PATH="$STUBS:$PATH" "$BIN/neo" "$@" >/dev/null 2>&1
+  [[ "$(cat "$CALL")" == "--no-print-directory -C $REPO_ROOT $expected" ]]
+}
+
+check "neo update runs the update target"      runs "update" update
+check "neo sync is short for sync-add"         runs "sync-add" sync
+check "neo unsync is short for sync-remove"    runs "sync-remove" unsync
+check "neo versions runs the versions target"  runs "versions" versions
+check "neo alone lists the commands"           runs "help"
+check "extra arguments reach make"             runs "versions CLAUDE_SKILLS_DIR=/x" versions CLAUDE_SKILLS_DIR=/x
+
+echo "----"
+echo "$PASS passed, $FAIL failed"
+[[ "$FAIL" -eq 0 ]]
