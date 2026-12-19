@@ -41,7 +41,7 @@ init: ## Set up the local dev environment (uv sync + git hooks) — run once aft
 	@$(MAKE) --no-print-directory pre-commit-install
 
 test: ## Run every test suite (they only touch throwaway directories)
-	@set -e; for suite in $$(find bin hooks skills/*.sh plugins/*.sh scripts -name '*tests.sh' | sort); do \
+	@set -e; for suite in $$(find .github/repo-settings bin hooks skills/*.sh plugins/*.sh scripts -name '*tests.sh' | sort); do \
 		echo "== $$suite"; \
 		bash "$$suite"; \
 	done

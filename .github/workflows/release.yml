@@ -1,0 +1,190 @@
+name: release
+
+# Releases every pull request merged into main: a release commit holding the
+# changelog section and the archived OpenSpec changes, then a tag vX.Y.Z on it.
+#
+#   plan     finds the pull request of the pushed commit, reads all its commits
+#            and computes the next version — nothing is written, no tag yet —
+#            then builds the list of the changelog section
+#   key      only when the NEO_RELEASE_KEY secret is missing: generates the
+#            deploy key through the repository settings, then starts the
+#            workflow again
+#   release  writes the changelog, archives the completed changes, commits,
+#            tags, and pushes commit and tag together with the release key
+#
+# main is protected, so the release commit is pushed with a deploy key that the
+# ruleset lets through; what that key pushes starts the other workflows of
+# main. The release commit itself comes from no pull request, so it is not
+# released again.
+#
+# Credentials: the checkouts keep none. The third-party action runs in a job
+# that can only read. The administration token is given to one step of the key
+# job, the release key to the publishing step alone. This workflow never runs
+# for a pull request.
+#
+# The rules — version, changelog, what gets archived — live in
+# scripts/release.py; CONTRIBUTING.md describes the flow.
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Pull request to release. Default, the one of the latest commit of main.
+        required: false
+        type: string
+      attempt:
+        description: Attempt number. Set by the workflow when it starts itself again.
+        required: false
+        default: "1"
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  PR_INPUT: ${{ inputs.pr }}
+  ATTEMPT: ${{ inputs.attempt || '1' }}
+  MAX_ATTEMPTS: "4"
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      release: ${{ steps.plan.outputs.release }}
+      version: ${{ steps.plan.outputs.version }}
+      pr: ${{ steps.plan.outputs.pr }}
+      title: ${{ steps.plan.outputs.title }}
+      url: ${{ steps.plan.outputs.url }}
+      has_key: ${{ steps.plan.outputs.has_key }}
+      commits: ${{ steps.changelog.outputs.changelog }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: Decide what to release
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HAS_KEY: ${{ secrets.NEO_RELEASE_KEY != '' }}
+        run: |
+          if [ -n "$PR_INPUT" ]; then
+            uv run --quiet python scripts/release.py plan --repo "$GITHUB_REPOSITORY" --sha "$GITHUB_SHA" --pr "$PR_INPUT" >> "$GITHUB_OUTPUT"
+          else
+            uv run --quiet python scripts/release.py plan --repo "$GITHUB_REPOSITORY" --sha "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+          fi
+          echo "has_key=$HAS_KEY" >> "$GITHUB_OUTPUT"
+      - name: Build the changelog section
+        id: changelog
+        if: steps.plan.outputs.release == 'true'
+        uses: mikepenz/release-changelog-builder-action@v6.6.0
+        with:
+          mode: COMMIT
+          configuration: .github/release-changelog.json
+          fromTag: ${{ steps.plan.outputs.base }}
+          toTag: ${{ steps.plan.outputs.head }}
+          token: ${{ github.token }}
+
+  key:
+    needs: plan
+    if: needs.plan.outputs.release == 'true' && needs.plan.outputs.has_key != 'true'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: repo-settings
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: Generate the release key
+        env:
+          GH_TOKEN: ${{ secrets.REPO_SETTINGS_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error::The release key is missing and REPO_SETTINGS_TOKEN is not configured, so it cannot be generated. See CONTRIBUTING.md."
+            exit 1
+          fi
+          uv run --project .github/repo-settings .github/repo-settings/scripts/repo_settings.py apply --repo "$GITHUB_REPOSITORY"
+      - name: Start the release again, now that the key exists
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ needs.plan.outputs.pr }}
+        run: |
+          if [ "$ATTEMPT" -ge "$MAX_ATTEMPTS" ]; then
+            echo "::error::The release key is still missing after $ATTEMPT attempts."
+            exit 1
+          fi
+          gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref main -f pr="$PR" -f attempt="$((ATTEMPT + 1))"
+
+  release:
+    needs: plan
+    if: needs.plan.outputs.release == 'true' && needs.plan.outputs.has_key == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: write
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+      PR: ${{ needs.plan.outputs.pr }}
+      TITLE: ${{ needs.plan.outputs.title }}
+      URL: ${{ needs.plan.outputs.url }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 24
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: Write the changelog section
+        env:
+          COMMITS: ${{ needs.plan.outputs.commits }}
+        run: |
+          printf '%s\n' "$COMMITS" > "$RUNNER_TEMP/commits.md"
+          uv run --quiet python scripts/release.py changelog \
+            --version "$VERSION" --title "$TITLE" --pr "$PR" --url "$URL" \
+            --body-file "$RUNNER_TEMP/commits.md" --notes-file "$RUNNER_TEMP/notes.md"
+      - name: Archive the completed OpenSpec changes
+        run: uv run --quiet python scripts/release.py archive
+      # Further release-time operations go here, before the commit: each one
+      # changes the working tree and nothing else.
+      - name: Commit the release
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "chore(release): $VERSION" -m "Pull-Request: #$PR"
+      - name: Tag the release
+        run: git tag -a "$VERSION" --cleanup=whitespace -F "$RUNNER_TEMP/notes.md"
+      - name: Publish the commit and the tag
+        env:
+          RELEASE_KEY: ${{ secrets.NEO_RELEASE_KEY }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          key="$RUNNER_TEMP/release-key"
+          trap 'rm -f "$key"' EXIT
+          (umask 077 && printf '%s\n' "$RELEASE_KEY" > "$key")
+          gh api meta --jq '.ssh_keys[] | "github.com " + .' > "$RUNNER_TEMP/known_hosts"
+          export GIT_SSH_COMMAND="ssh -i $key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$RUNNER_TEMP/known_hosts"
+          if git push --atomic "git@github.com:${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/main" "refs/tags/$VERSION"; then
+            echo "Released $VERSION for pull request #$PR." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if [ "$ATTEMPT" -ge "$MAX_ATTEMPTS" ]; then
+            echo "::error::Publishing $VERSION for pull request #$PR was refused $ATTEMPT times."
+            exit 1
+          fi
+          echo "::notice::main moved or $VERSION was taken: starting attempt $((ATTEMPT + 1)) for pull request #$PR."
+          gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref main -f pr="$PR" -f attempt="$((ATTEMPT + 1))"

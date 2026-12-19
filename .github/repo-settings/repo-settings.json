@@ -1,6 +1,13 @@
 {
   "$schema": "./repo-settings.schema.json",
   "collaborators": [],
+  "deploy_keys": [
+    {
+      "read_only": false,
+      "secret": "NEO_RELEASE_KEY",
+      "title": "neo-release"
+    }
+  ],
   "repository": {
     "allow_auto_merge": true,
     "allow_merge_commit": false,
@@ -26,6 +33,11 @@
   "rulesets": [
     {
       "bypass_actors": [
+        {
+          "actor_id": null,
+          "actor_type": "DeployKey",
+          "bypass_mode": "always"
+        },
         {
           "actor_id": 2,
           "actor_type": "RepositoryRole",
