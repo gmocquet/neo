@@ -48,8 +48,8 @@ new_case() { # $1 = case name; sets UPSTREAM and CHECKOUT, the clone being one c
   repo clone -q "$UPSTREAM" "$CHECKOUT"
 }
 
-update() { # runs the checkout's own copy of update.sh; sets UPDATE_EXIT
-  NEO_REMOTE_URL="$UPSTREAM" bash "$CHECKOUT/scripts/update.sh" >"$TMP_ROOT/out" 2>&1
+update() { # $@ = what is asked for; runs the checkout's own copy of update.sh; sets UPDATE_EXIT
+  NEO_REMOTE_URL="$UPSTREAM" bash "$CHECKOUT/scripts/update.sh" "$@" >"$TMP_ROOT/out" 2>&1
   UPDATE_EXIT=$?
 }
 
@@ -59,6 +59,14 @@ syncs() { # prints how many times sync-add ran in the checkout
 
 head_of() { # $1 = repository
   git -C "$1" rev-parse HEAD
+}
+
+release_of() { # $1 = version; prints the commit upstream tagged with it
+  git -C "$UPSTREAM" rev-parse "$1^{commit}"
+}
+
+branch_of() { # $1 = repository; prints HEAD when it is detached
+  git -C "$1" rev-parse --abbrev-ref HEAD
 }
 
 # 1. a checkout behind main is fast-forwarded, then everything is reinstalled
@@ -131,6 +139,91 @@ publish notes.txt "second"
 update
 check "the update survives replacing itself"      test "$UPDATE_EXIT" = 0 -a "$(syncs)" = 1
 check "the old version runs to its end only"      test -z "$(grep 'from the new version' "$TMP_ROOT/out")"
+
+# 9. the latest release is installed, not a commit made after it
+new_case release
+publish notes.txt "second"
+repo -C "$UPSTREAM" tag v0.1.0
+publish notes.txt "not released yet"
+update
+check "the latest release is installed"             test "$(head_of "$CHECKOUT")" = "$(release_of v0.1.0)"
+check "a commit not released yet is not installed"  test "$(cat "$CHECKOUT/notes.txt")" = second
+check "the update names the release"                grep -q '^UPDATE .*(v0.1.0)$' "$TMP_ROOT/out"
+update
+check "a checkout on the latest release says so"    grep -q '^CURRENT .*(v0.1.0)$' "$TMP_ROOT/out"
+
+# 10. a version pins the checkout, an older one included
+repo -C "$UPSTREAM" tag v0.2.0
+update
+update v0.1.0
+check "a version pins the checkout to that release" test "$(head_of "$CHECKOUT")" = "$(release_of v0.1.0)" -a "$(branch_of "$CHECKOUT")" = HEAD
+check "pinning goes back to an older release"       test "$(cat "$CHECKOUT/notes.txt")" = second
+check "pinning reinstalls everything"               test "$(syncs)" = 4
+check "pinning is reported"                         grep -q '^PIN .*(v0.1.0)' "$TMP_ROOT/out"
+
+# 11. a pinned checkout stays on its release
+publish notes.txt "third"
+repo -C "$UPSTREAM" tag v0.3.0
+update
+check "a pinned checkout stays on its release"      test "$(head_of "$CHECKOUT")" = "$(release_of v0.1.0)"
+check "a pinned checkout is still reinstalled"      test "$(syncs)" = 5
+check "a pinned checkout says how to follow again"  grep -q '^PINNED .*v0.1.0.*neo update latest' "$TMP_ROOT/out"
+
+# 12. latest lifts the pin
+update latest
+check "latest puts the checkout back on main"       test "$(branch_of "$CHECKOUT")" = main
+check "latest brings it to the latest release"      test "$(head_of "$CHECKOUT")" = "$(release_of v0.3.0)"
+
+# 13. a version that does not exist and an argument that is not one change nothing
+BEFORE=$(head_of "$CHECKOUT")
+SYNCS=$(syncs)
+update v7.7.7
+check "an unknown version fails"                    test "$UPDATE_EXIT" != 0 -a "$(head_of "$CHECKOUT")" = "$BEFORE"
+update nightly
+check "an invalid argument fails"                   test "$UPDATE_EXIT" != 0 -a "$(head_of "$CHECKOUT")" = "$BEFORE"
+check "neither reinstalls anything"                 test "$(syncs)" = "$SYNCS"
+
+# 14. a version asked on a modified checkout fails and keeps the changes
+echo "work in progress" >> "$CHECKOUT/notes.txt"
+update v0.1.0
+check "a version asked on a modified checkout fails" test "$UPDATE_EXIT" != 0 -a "$(head_of "$CHECKOUT")" = "$BEFORE"
+check "its changes are kept"                        grep -q "work in progress" "$CHECKOUT/notes.txt"
+
+# 15. a tag on another branch is not installed, even higher than every release of main
+new_case sidetag
+publish notes.txt "second"
+repo -C "$UPSTREAM" tag v0.1.0
+repo -C "$UPSTREAM" checkout -q -b side
+publish side.txt "not on main"
+repo -C "$UPSTREAM" tag v9.9.9
+repo -C "$UPSTREAM" checkout -q main
+update
+check "a tag outside main is not installed"         test "$(head_of "$CHECKOUT")" = "$(release_of v0.1.0)" -a ! -e "$CHECKOUT/side.txt"
+
+# 16. a diverged checkout fails even when the latest release is below it
+new_case divergedrelease
+repo -C "$UPSTREAM" tag v0.1.0
+echo "local" > "$CHECKOUT/local.txt"
+repo -C "$CHECKOUT" add -A
+repo -C "$CHECKOUT" commit -q -m "local commit"
+publish other.txt "second"
+BEFORE=$(head_of "$CHECKOUT")
+update
+check "a diverged checkout fails whatever the releases" test "$UPDATE_EXIT" != 0 -a "$(head_of "$CHECKOUT")" = "$BEFORE" -a "$(syncs)" = 0
+
+# 17. a clone made at the tag of a release is pinned, and latest puts it on main
+new_case tagclone
+publish notes.txt "second"
+repo -C "$UPSTREAM" tag v0.1.0
+publish notes.txt "third"
+repo -C "$UPSTREAM" tag v0.2.0
+CHECKOUT="$TMP_ROOT/tagclone/pinned"
+repo clone -q --depth 1 --branch v0.1.0 "file://$UPSTREAM" "$CHECKOUT" 2>/dev/null
+update
+check "a clone made at a tag is pinned"             grep -q '^PINNED .*v0.1.0' "$TMP_ROOT/out"
+check "a clone made at a tag stays on it"           test "$(head_of "$CHECKOUT")" = "$(release_of v0.1.0)"
+update latest
+check "latest creates main in a clone made at a tag" test "$(branch_of "$CHECKOUT")" = main -a "$(head_of "$CHECKOUT")" = "$(release_of v0.2.0)"
 
 echo "----"
 echo "$PASS passed, $FAIL failed"

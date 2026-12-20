@@ -2,7 +2,9 @@
 # neo — drive this repository's install from anywhere.
 #
 # Usage: neo [command]
-#   neo update     pull the latest main, then reinstall everything
+#   neo update     install the latest release, then reinstall everything
+#   neo update vX.Y.Z   install that release and stay on it
+#   neo update latest   follow the latest release again
 #   neo sync       install everything (skills, hooks, plugins)
 #   neo unsync     remove everything this repository installed
 #   neo version    print the release this checkout is on
@@ -12,8 +14,9 @@
 #
 # A thin front for the Makefile, so nothing is implemented twice: `neo <command>`
 # runs the make target of the same name, sync and unsync being shorter names
-# for sync-add and sync-remove. The repository is found from this script's own
-# location, following the symlink that `make neo-link` puts in ~/bin.
+# for sync-add and sync-remove, and the version given to update reaching make
+# as VERSION. The repository is found from this script's own location,
+# following the symlink that `make neo-link` puts in ~/bin.
 
 set -euo pipefail
 
@@ -38,5 +41,13 @@ case "$command" in
     ;;
   sync) command=sync-add ;;
   unsync) command=sync-remove ;;
+  update)
+    # A first argument that is not a make variable is the version asked for.
+    if [[ $# -gt 0 && "$1" != *=* ]]; then
+      version=$1
+      shift
+      set -- "VERSION=$version" "$@"
+    fi
+    ;;
 esac
 exec make --no-print-directory -C "$NEO_HOME" "$command" "$@"

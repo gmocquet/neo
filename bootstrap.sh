@@ -3,6 +3,10 @@
 #
 #   git clone --depth 1 https://github.com/gmocquet/neo.git ~/.neo && ~/.neo/bootstrap.sh
 #
+# To install a chosen release and stay on it, clone its tag instead:
+#
+#   git clone --depth 1 --branch v0.3.1 https://github.com/gmocquet/neo.git ~/.neo && ~/.neo/bootstrap.sh
+#
 # Checks the tools the install relies on, installs the pinned gitleaks when it
 # is missing — the no-secrets-on-commit hook blocks every commit without it —
 # then installs everything (skills, hooks, plugins) for the agents present.

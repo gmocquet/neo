@@ -86,6 +86,9 @@ runs() { # $1 = expected make arguments, $2... = neo arguments
 }
 
 check "neo update runs the update target"      runs "update" update
+check "neo update takes a version"             runs "update VERSION=v0.3.1" update v0.3.1
+check "neo update latest reaches the update"   runs "update VERSION=latest" update latest
+check "neo update keeps a make variable"       runs "update NEO_REMOTE_URL=/x" update NEO_REMOTE_URL=/x
 check "neo sync is short for sync-add"         runs "sync-add" sync
 check "neo unsync is short for sync-remove"    runs "sync-remove" unsync
 check "neo versions runs the versions target"  runs "versions" versions
