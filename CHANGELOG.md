@@ -7,6 +7,14 @@ describes how a release is made.
 
 Changes made before `v0.0.1` are in the git history.
 
+## v0.4.0 — 2026-12-20
+
+feat(skills): review a handover five times against the session ([#38](https://github.com/gmocquet/neo/pull/38))
+
+### Features
+
+- feat(skills): review a handover five times against the session
+
 ## v0.3.0 — 2026-12-20
 
 feat(install): skip the agents that are not installed ([#37](https://github.com/gmocquet/neo/pull/37))
