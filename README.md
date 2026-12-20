@@ -15,7 +15,8 @@ agent (`~/.claude` for Claude Code), so the assets are available in every projec
 you work on — not per-repository: skills are symlinked into `~/.claude/skills`
 (Claude Code) and `~/.agents/skills` (Codex, Cursor), hooks are registered in
 the user-level configuration of each agent (`~/.claude/settings.json`,
-`~/.codex/hooks.json`, `~/.cursor/hooks.json`).
+`~/.codex/hooks.json`, `~/.cursor/hooks.json`). Only the agents present on the
+machine are served — see [Which agents are served](#which-agents-are-served).
 
 Skills and plugins come in two sets, installed together: **own** ones, written
 here, and **external** ones, vendored from elsewhere and never edited by hand.
@@ -64,7 +65,8 @@ neo/
 │       └── postman/
 ├── .claude-plugin/ .agents/plugins/ .cursor-plugin/
 │                     # one marketplace.json per agent — generated, never edited
-├── scripts/          # externals.py (versions, marketplaces, plugin updates), update.sh, pinned gitleaks installer
+├── scripts/          # agents.sh (which agents the machine has), externals.py (versions, marketplaces,
+│                     # plugin updates), update.sh, pinned gitleaks installer
 └── skills/
     ├── skills-link.sh  # installs the union of own + external
     ├── own/            # skills written here
@@ -173,6 +175,13 @@ is missing (the `no-secrets-on-commit` hook blocks every commit without it),
 then runs `make sync-add`. Everything else in this section is what that command
 does, piece by piece.
 
+It installs for the agents present on the machine. Where no agent has run yet,
+name the ones to serve — see [Which agents are served](#which-agents-are-served):
+
+```bash
+git clone --depth 1 https://github.com/gmocquet/neo.git ~/.neo && ~/.neo/bootstrap.sh --agent claude --agent codex
+```
+
 To work on the repository itself, clone it where you like and set up the
 toolchain once — pinned Python dependencies and git hooks:
 
@@ -195,6 +204,48 @@ make sync-remove   # undo all of it
 together; `sync-remove` runs their counterparts. It installs only the
 user-level AI assets — the repo-settings automation is separate.
 
+### Which agents are served
+
+An install serves the agents it finds on the machine and creates nothing for
+the others. An agent is **present** when its configuration directory exists or
+when the program that drives it is found:
+
+| Agent       | Configuration directory        | Program                                                                                     |
+| ----------- | ------------------------------ | ------------------------------------------------------------------------------------------- |
+| Claude Code | `~/.claude`                    | `claude` on the `PATH`                                                                      |
+| Codex       | `~/.codex` (or `CODEX_HOME`)   | `codex` on the `PATH`, else the one embedded in the ChatGPT desktop app (`/Applications/ChatGPT.app`, or `CODEX_APP`) |
+| Cursor      | `~/.cursor` (or `CURSOR_HOME`) | none — its plugins are copied                                                               |
+
+An agent that is absent is reported as `SKIP`: no skill directory, no hooks
+file and no plugin are created for it. `~/.agents/skills` is shared by Codex
+and Cursor, so it is served as soon as one of them is present. A Codex that
+only lives in the ChatGPT desktop app is present, and gets everything, plugins
+included.
+
+On a machine where no agent has run yet — a new computer, a cloud session —
+nothing shows which agents will be used, so name them, once per agent:
+
+```bash
+~/.neo/bootstrap.sh --agent claude --agent codex   # first install
+neo update --agent claude --agent cursor           # update, then install for those two
+neo sync --agent codex                             # install without updating
+NEO_AGENTS="claude cursor" make sync-add           # the same list, for any make target
+```
+
+The list **replaces** the detection: exactly those agents are served, and what
+the install needs for them is created. A name that is not an agent stops the
+command before anything is written. Nothing records the choice — an agent that
+was named gets its directory, and the next plain `neo update` finds it by that.
+
+Two things an install never does:
+
+- it removes nothing that an earlier install left for an agent that is now
+  absent — `make sync-remove` does, and covers the three agents whatever the
+  machine holds;
+- it does not tell a leftover directory from a real agent: releases up to
+  `v0.2.0` created `~/.cursor` on every machine, so delete that directory on a
+  machine without Cursor for Cursor to be skipped there.
+
 ### The `neo` command
 
 `make sync-add` also links `bin/neo` into `~/bin` when that directory exists
@@ -207,6 +258,8 @@ It is a thin front for the Makefile, usable from anywhere:
 | `neo update vX.Y.Z` | `make update VERSION=vX.Y.Z` | install that release and stay on it                   |
 | `neo update latest` | `make update VERSION=latest` | follow the latest release again                       |
 | `neo sync`     | `make sync-add`    | install everything                                              |
+| `neo update --agent <name>` | `NEO_AGENTS=<name> make update` | the same update, installing for the agents named, once per agent |
+| `neo sync --agent <name>` | `NEO_AGENTS=<name> make sync-add` | install everything for the agents named            |
 | `neo unsync`   | `make sync-remove` | remove everything this repository installed                     |
 | `neo version`  | `make version`     | print the release this checkout is on                           |
 | `neo versions` | `make versions`    | compare the repository with what each agent has installed       |
@@ -255,17 +308,18 @@ Releases up to `v0.1.3` do not know how to lift a pin: from one of them, run
 ### Cloud sessions
 
 No cloud product carries your personal settings over, so paste the install
-command into the setup script of each environment:
+command into the setup script of each environment. The agent has not run yet
+when that script does, so the command names it:
 
 ```bash
-git clone --depth 1 https://github.com/gmocquet/neo.git ~/.neo && ~/.neo/bootstrap.sh
+git clone --depth 1 https://github.com/gmocquet/neo.git ~/.neo && ~/.neo/bootstrap.sh --agent claude
 ```
 
-| Product     | Where the script goes                                   | What to expect                                                                                                    |
-| ----------- | ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| Claude Code | the environment's setup script                          | skills, hooks and plugins installed this way are **to be confirmed** on a first session                           |
-| Codex       | the environment's setup script                          | user-level skills and hooks are **to be confirmed**; internet is cut after setup by default                        |
-| Cursor      | the dashboard, or `.cursor/environment.json` in a repo  | user-level hooks are **not** loaded and local plugins neither: add this repository as a marketplace on your account |
+| Product     | Option           | Where the script goes                                   | What to expect                                                                                                    |
+| ----------- | ---------------- | ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| Claude Code | `--agent claude` | the environment's setup script                          | skills, hooks and plugins installed this way are **to be confirmed** on a first session                           |
+| Codex       | `--agent codex`  | the environment's setup script                          | user-level skills and hooks are **to be confirmed**; internet is cut after setup by default                        |
+| Cursor      | `--agent cursor` | the dashboard, or `.cursor/environment.json` in a repo  | user-level hooks are **not** loaded and local plugins neither: add this repository as a marketplace on your account |
 
 Environments are cached, so an update can take a day or two to show up. Where
 a product ignores user-level assets, the fallback is to install them in the
@@ -276,7 +330,8 @@ For the Postman plugin, allow `mcp.postman.com` in the network rules.
 
 The individual targets are still available when you want finer control over what
 is installed. Every skill — own and external — is symlinked into
-`~/.claude/skills` (Claude Code) and `~/.agents/skills` (Codex, Cursor):
+`~/.claude/skills` (Claude Code) and `~/.agents/skills` (Codex, Cursor), each
+directory only when an agent that reads it is present:
 
 ```bash
 make skills-link     # symlink every skill
@@ -338,7 +393,7 @@ repository you work on. **Option 1** (`make sync-add`) already does this; the
 targets below are **Option 2**, for managing the hooks on their own:
 
 ```bash
-make hooks-add     # register every hook of this repo, for the three agents
+make hooks-add     # register every hook of this repo, for the agents present
 make hooks-remove  # unregister exactly those hooks
 ```
 
@@ -349,10 +404,12 @@ make hooks-remove  # unregister exactly those hooks
 | Cursor      | `~/.cursor/hooks.json`    | `CURSOR_HOOKS_FILE`    | `Shell`    | JSON on stdout (exit 2 blocks too) |
 
 Both targets edit each file surgically with `jq` (each hook declares itself in
-a `hook.json` manifest, translated to each agent's layout): the file is created
-if missing, the rest of your configuration is never touched, `hooks-add` is
-idempotent, and `hooks-remove` only deletes entries pointing into this
-repository.
+a `hook.json` manifest, translated to each agent's layout): the file of an
+agent that is present is created if missing, the rest of your configuration is
+never touched, `hooks-add` is idempotent, and `hooks-remove` only deletes
+entries pointing into this repository. An agent that is absent is skipped by
+`hooks-add`, which creates neither its file nor its directory; `hooks-remove`
+covers the three files whatever the machine holds.
 
 Hooks are loaded at session startup: restart the agent (or start a new session)
 for the registration to take effect. Two agent-specific notes:
@@ -375,7 +432,10 @@ make plugins-remove  # uninstall exactly those
 ```
 
 This repository is the plugin marketplace of the three agents. An agent that is
-not installed is skipped.
+not installed is skipped. The plugin commands run with the program found for
+the agent — for Codex, `codex` on the `PATH`, else the one embedded in the
+ChatGPT desktop app — and an agent whose directory exists while no program can
+be found for it is reported and gets no plugin.
 
 | Agent       | How a plugin is installed                                                               | After a `git pull`                |
 | ----------- | --------------------------------------------------------------------------------------- | --------------------------------- |
@@ -422,7 +482,9 @@ make versions      # the repository against what each agent has installed
 `OUTSIDE NEO` (a real copy that the installer will not overwrite), and whether
 that copy `DIFFERS` from the repository's. The version is read from the asset's
 own files; one that declares none is identified by its pinned commit instead of
-an invented number. `make externals-check` — part of `make test` — fails when
+an invented number. The columns of an agent that is absent read `not installed`;
+`not checked` means the agent is there but the state of its plugins could not
+be read. `make externals-check` — part of `make test` — fails when
 `EXTERNALS.md` was edited by hand or a vendored copy is not locked.
 
 ### Automatic updates
@@ -542,11 +604,16 @@ that discovers user-level skills from a directory:
 CLAUDE_SKILLS_DIR=/path/to/claude/skills AGENTS_SKILLS_DIR=/path/to/agents/skills make skills-link
 ```
 
+A directory is still only served when an agent that reads it is present:
+`NEO_AGENTS="claude codex"` names the agents when the machine does not show
+them.
+
 ### Uninstall
 
 Remove everything installed above with **Option 1** — `make sync-remove` (unlinks
-the skills and unregisters the hooks). Or, per asset (**Option 2**), remove just
-the skill symlinks — the repository copies are untouched:
+the skills and unregisters the hooks), for the three agents whether or not they
+are still on the machine. Or, per asset (**Option 2**), remove just the skill
+symlinks — the repository copies are untouched:
 
 ```bash
 make sync-remove     # skills + hooks (Option 1)

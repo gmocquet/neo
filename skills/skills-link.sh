@@ -12,6 +12,10 @@
 # Cursor) and can be overridden with CLAUDE_SKILLS_DIR and AGENTS_SKILLS_DIR;
 # NEO_SKILLS_ROOT overrides the source tree (both are used by the tests).
 #
+# link only serves a target when an agent that reads it is present, as
+# scripts/agents.sh decides it; another target is neither created nor pruned.
+# unlink covers both targets whatever the agents present.
+#
 # Only symlinks pointing into the source tree are ever refreshed or removed. A
 # real file or directory, or a live symlink installed by something else, is
 # left untouched and reported.
@@ -19,10 +23,12 @@
 set -euo pipefail
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+source "$SCRIPT_DIR/../scripts/agents.sh"
 SKILLS_ROOT=${NEO_SKILLS_ROOT:-$SCRIPT_DIR}
 OWN_DIR="$SKILLS_ROOT/own"
 EXTERNAL_DIR="$SKILLS_ROOT/external/.agents/skills"
-TARGETS=("${CLAUDE_SKILLS_DIR:-$HOME/.claude/skills}" "${AGENTS_SKILLS_DIR:-$HOME/.agents/skills}")
+CLAUDE_TARGET=${CLAUDE_SKILLS_DIR:-$HOME/.claude/skills}
+AGENTS_TARGET=${AGENTS_SKILLS_DIR:-$HOME/.agents/skills}
 
 collect_skills() { # prints one "name<TAB>path" line per skill
   local root dir
@@ -52,6 +58,8 @@ prune_stale() { # $1 = target dir, $2 = skill names, one per line
 
 link_skills() {
   local skills names duplicates target name src dst
+  local targets=()
+  agents_check
   skills=$(collect_skills)
   names=$(cut -f1 <<<"$skills")
   duplicates=$(sort <<<"$names" | uniq -d | tr '\n' ' ')
@@ -59,7 +67,17 @@ link_skills() {
     echo "ERROR  skill name(s) present in both own and external: $duplicates— nothing installed." >&2
     return 1
   fi
-  for target in "${TARGETS[@]}"; do
+  if agent_present claude; then
+    targets+=("$CLAUDE_TARGET")
+  else
+    echo "SKIP    $CLAUDE_TARGET — Claude Code is not installed"
+  fi
+  if agent_present codex || agent_present cursor; then
+    targets+=("$AGENTS_TARGET")
+  else
+    echo "SKIP    $AGENTS_TARGET — neither Codex nor Cursor is installed"
+  fi
+  for target in ${targets[@]+"${targets[@]}"}; do
     mkdir -p "$target"
     prune_stale "$target" "$names"
     while IFS=$'\t' read -r name src; do
@@ -79,7 +97,7 @@ link_skills() {
 
 unlink_skills() {
   local target entry
-  for target in "${TARGETS[@]}"; do
+  for target in "$CLAUDE_TARGET" "$AGENTS_TARGET"; do
     for entry in "$target"/*; do
       [[ -L "$entry" ]] && is_ours "$entry" || continue
       rm "$entry"

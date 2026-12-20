@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Test suite for bootstrap.sh. Run: bash bootstrap-tests.sh
 # `make`, `gitleaks` and `curl` are stubs on a minimal PATH: nothing is
-# downloaded and nothing is installed.
+# downloaded and nothing is installed. The `make` stub also records the agents
+# it is given.
 
 set -u
 
@@ -12,6 +13,7 @@ TMP_ROOT=$(cd "$(mktemp -d)" && pwd -P)
 trap 'rm -rf "$TMP_ROOT"' EXIT
 export HOME="$TMP_ROOT/home"
 export CALL="$TMP_ROOT/call"
+unset NEO_AGENTS
 
 PASS=0
 FAIL=0
@@ -43,16 +45,19 @@ stub() { # $1 = directory, $2 = command name, $3 = script body
   chmod +x "$1/$2"
 }
 
-bootstrap() { # $1 = PATH; sets BOOTSTRAP_EXIT
+bootstrap() { # $1 = PATH, $2... = arguments; sets BOOTSTRAP_EXIT
+  local path=$1
+  shift
   : > "$CALL"
-  PATH="$1" bash "$BOOTSTRAP" >/dev/null 2>"$TMP_ROOT/stderr"
+  : > "$CALL.agents"
+  PATH="$path" bash "$BOOTSTRAP" "$@" >/dev/null 2>"$TMP_ROOT/stderr"
   BOOTSTRAP_EXIT=$?
 }
 
 BASE="$TMP_ROOT/base"
 tools "$BASE" bash git dirname uname mktemp rm
 STUBS="$TMP_ROOT/stubs"
-stub "$STUBS" make 'echo "$*" >> "$CALL"'
+stub "$STUBS" make 'echo "$*" >> "$CALL"; echo "${NEO_AGENTS:-}" > "$CALL.agents"'
 GITLEAKS="$TMP_ROOT/gitleaks"
 stub "$GITLEAKS" gitleaks 'echo 8.30.1'
 JQ="$TMP_ROOT/jq"
@@ -75,6 +80,28 @@ check "a missing jq installs nothing"              test ! -s "$CALL"
 bootstrap "$STUBS:$NOCURL:$JQ:$BASE"
 check "a failed gitleaks install aborts"           test "$BOOTSTRAP_EXIT" != 0
 check "a failed gitleaks install installs nothing" test ! -s "$CALL"
+
+# 4. --agent names the agents to serve
+ALL="$STUBS:$GITLEAKS:$JQ:$BASE"
+bootstrap "$ALL"
+check "no --agent leaves the agents to detection"  test -z "$(cat "$CALL.agents")"
+bootstrap "$ALL" --agent claude --agent codex
+check "bootstrap succeeds with --agent"            test "$BOOTSTRAP_EXIT" = 0
+check "--agent still installs everything"          grep -qx -- "--no-print-directory -C $REPO_ROOT sync-add" "$CALL"
+check "--agent names the agents to serve"          test "$(cat "$CALL.agents")" = "claude codex"
+
+# 5. an unknown agent aborts before anything is installed
+bootstrap "$ALL" --agent gemini
+check "an unknown agent aborts"                    test "$BOOTSTRAP_EXIT" != 0
+check "an unknown agent is named"                  grep -q "gemini" "$TMP_ROOT/stderr"
+check "an unknown agent installs nothing"          test ! -s "$CALL"
+
+# 6. --agent without a name, or any other argument, aborts the same way
+bootstrap "$ALL" --agent
+check "--agent without a name aborts"              test "$BOOTSTRAP_EXIT" != 0 -a ! -s "$CALL"
+bootstrap "$ALL" sync
+check "any other argument aborts"                  test "$BOOTSTRAP_EXIT" != 0 -a ! -s "$CALL"
+check "any other argument is named"                grep -q "sync" "$TMP_ROOT/stderr"
 
 echo "----"
 echo "$PASS passed, $FAIL failed"

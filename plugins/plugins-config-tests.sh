@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Test suite for plugins-config.sh. Run: bash plugins-config-tests.sh
 # Works on a throwaway marketplace holding a dummy plugin, with stub `claude`
-# and `codex` commands that only record how they are called and a throwaway
-# Cursor directory; never touches a real agent configuration.
+# and `codex` commands that only record how they are called, a throwaway Cursor
+# directory and a throwaway HOME; never touches a real agent configuration, and
+# never looks at the agents of the machine: the PATH holds the stubs or nothing,
+# and CODEX_APP names a throwaway application.
 
 set -u
 
@@ -11,6 +13,8 @@ MANAGER="$SCRIPT_DIR/plugins-config.sh"
 TMP_ROOT=$(cd "$(mktemp -d)" && pwd -P)
 trap 'rm -rf "$TMP_ROOT"' EXIT
 export HOME="$TMP_ROOT/home"
+unset CODEX_HOME NEO_AGENTS
+export CODEX_APP="$TMP_ROOT/no-app"
 
 PASS=0
 FAIL=0
@@ -165,6 +169,64 @@ for action in add remove; do
 done
 check "an unsafe plugin name reaches no agent"            test ! -s "$CALLS"
 check "an unsafe plugin name touches no directory"        test "$(cat "$BAD/cursor/plugins/keep/file.txt")" = untouched
+
+# 9. the codex embedded in the desktop application installs the Codex plugins
+APP="$TMP_ROOT/app"
+mkdir -p "$APP/Contents/Resources/codex-cli/bin"
+cp "$STUBS/codex" "$APP/Contents/Resources/codex-cli/bin/codex"
+CALLS="$TMP_ROOT/calls-app"
+: > "$CALLS"
+CODEX_APP="$APP" manage add "$TOOLS" "$TMP_ROOT/no-cursor" >/dev/null
+check "codex in the application: marketplace added"      called "codex plugin marketplace add $ROOT"
+check "codex in the application: plugin installed"       called "codex plugin add demo@market"
+check "codex in the application: no other agent served"  test "$(grep -c '^claude' "$CALLS")" = 0
+: > "$CALLS"
+CODEX_APP="$APP" manage remove "$TOOLS" "$TMP_ROOT/no-cursor" >/dev/null
+check "codex in the application: plugin removed"         called "codex plugin remove demo@market"
+
+# 10. an agent that is there without a program is reported, and nothing fails
+DIRS="$TMP_ROOT/home-dirs"
+mkdir -p "$DIRS/.claude" "$DIRS/.codex"
+CALLS="$TMP_ROOT/calls-dirs"
+: > "$CALLS"
+if HOME="$DIRS" manage add "$TOOLS" "$TMP_ROOT/no-cursor" >"$TMP_ROOT/dirs.out" 2>&1; then
+  echo "PASS  an agent without a program does not fail the install"
+  PASS=$((PASS + 1))
+else
+  echo "FAIL  an agent without a program does not fail the install"
+  FAIL=$((FAIL + 1))
+fi
+check "claude without a program: plugins reported"       grep -q "^SKIP    claude plugins — no 'claude' program" "$TMP_ROOT/dirs.out"
+check "codex without a program: plugins reported"        grep -q "^SKIP    codex plugins — no 'codex' program" "$TMP_ROOT/dirs.out"
+check "an absent agent is reported as not installed"     grep -q "^SKIP    cursor plugins — cursor is not installed" "$TMP_ROOT/dirs.out"
+check "an agent without a program: no CLI is called"     test ! -s "$CALLS"
+
+# 11. a given list replaces the detection: the agents left out are not served,
+#     and what the one named needs is created
+CALLS="$TMP_ROOT/calls-listed"
+: > "$CALLS"
+LISTED="$TMP_ROOT/cursor-listed"
+NEO_AGENTS="cursor" manage add "$STUBS:$TOOLS" "$LISTED" >/dev/null
+check "a list: the agent named is served"                test "$(cat "$LISTED/plugins/local/demo/.neo-plugin")" = abc1234
+check "a list: the agents left out are not served"       test ! -s "$CALLS"
+
+# 12. remove reaches the agents a list leaves out
+NEO_AGENTS="claude" manage remove "$STUBS:$TOOLS" "$LISTED" >/dev/null
+check "remove reaches an agent left out: Codex"          called "codex plugin remove demo@market"
+check "remove reaches an agent left out: Cursor"         test ! -e "$LISTED/plugins/local/demo"
+
+# 13. a name that is not an agent aborts before anything is installed
+CALLS="$TMP_ROOT/calls-unknown"
+: > "$CALLS"
+if NEO_AGENTS="claude gemini" manage add "$STUBS:$TOOLS" "$TMP_ROOT/cursor-unknown" >/dev/null 2>&1; then
+  echo "FAIL  unknown agent name aborts"
+  FAIL=$((FAIL + 1))
+else
+  echo "PASS  unknown agent name aborts"
+  PASS=$((PASS + 1))
+fi
+check "unknown agent name: no CLI is called"             test ! -s "$CALLS"
+check "unknown agent name: nothing is created"           test ! -e "$TMP_ROOT/cursor-unknown"
 
 echo "----"
 echo "$PASS passed, $FAIL failed"

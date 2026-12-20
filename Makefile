@@ -4,6 +4,8 @@
 # elsewhere). Both sets are installed together by symlinking each skill
 # directory into the user-level skills directories of the coding agents
 # (~/.claude/skills for Claude Code, ~/.agents/skills for Codex and Cursor).
+# Only the agents present on the machine are served; NEO_AGENTS="claude codex"
+# names them instead (see scripts/agents.sh).
 # Symlinks keep the install in sync with this repo: `git pull` updates every
 # linked skill in place.
 
@@ -46,8 +48,8 @@ test: ## Run every test suite (they only touch throwaway directories)
 		bash "$$suite"; \
 	done
 
-sync-add: skills-link hooks-add plugins-add neo-link ## Install every AI asset at the user level (skills + hooks + plugins) and the neo command; repo-settings excluded
-	@echo "sync-add: skills linked, hooks registered, plugins installed."
+sync-add: skills-link hooks-add plugins-add neo-link ## Install every AI asset at the user level (skills + hooks + plugins) for the agents present, and the neo command; repo-settings excluded
+	@echo "sync-add: skills linked, hooks registered, plugins installed, for the agents present."
 
 sync-remove: skills-unlink hooks-remove plugins-remove neo-unlink ## Remove everything installed by sync-add
 	@echo "sync-remove: skills unlinked, hooks unregistered, plugins uninstalled."
@@ -64,13 +66,13 @@ neo-link: ## Symlink the `neo` command into ~/bin (skipped when that directory d
 neo-unlink: ## Remove the `neo` command installed by `make neo-link`
 	@"$(CURDIR)/bin/neo-link.sh" unlink
 
-skills-link: ## Symlink every skill (own + external) into ~/.claude/skills and ~/.agents/skills
+skills-link: ## Symlink every skill (own + external) into ~/.claude/skills and ~/.agents/skills, for the agents present
 	@"$(CURDIR)/skills/skills-link.sh" link
 
 skills-unlink: ## Remove the skill symlinks installed by `make skills-link`
 	@"$(CURDIR)/skills/skills-link.sh" unlink
 
-hooks-add: ## Register this repo's hooks for Claude Code, Codex and Cursor (jq merge, existing config preserved)
+hooks-add: ## Register this repo's hooks for the agents present among Claude Code, Codex and Cursor (jq merge, existing config preserved)
 	@"$(CURDIR)/hooks/hooks-config.sh" add
 
 hooks-remove: ## Unregister this repo's hooks from the three agents (other hooks and keys preserved)

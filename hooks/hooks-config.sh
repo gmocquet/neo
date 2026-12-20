@@ -12,7 +12,11 @@
 # Target files, each overridable (used by the tests):
 #   Claude Code  ~/.claude/settings.json  CLAUDE_SETTINGS_FILE
 #   Codex        ~/.codex/hooks.json      CODEX_HOOKS_FILE (or CODEX_HOME)
-#   Cursor       ~/.cursor/hooks.json     CURSOR_HOOKS_FILE
+#   Cursor       ~/.cursor/hooks.json     CURSOR_HOOKS_FILE (or CURSOR_HOME)
+#
+# add only serves the agents present, as scripts/agents.sh decides it: an
+# absent agent is skipped and nothing is created for it. remove covers the
+# three agents whatever the agents present.
 #
 # Claude Code and Codex share one layout: event -> matcher groups -> hooks.
 # Cursor uses a flat list of entries per event, camelCase event names, and
@@ -21,15 +25,15 @@
 set -euo pipefail
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-AGENTS=(claude codex cursor)
+source "$SCRIPT_DIR/../scripts/agents.sh"
 AGENT=
 SETTINGS_FILE=
 
 settings_file_for() { # $1 = agent
   case "$1" in
-    claude) echo "${CLAUDE_SETTINGS_FILE:-$HOME/.claude/settings.json}" ;;
-    codex) echo "${CODEX_HOOKS_FILE:-${CODEX_HOME:-$HOME/.codex}/hooks.json}" ;;
-    cursor) echo "${CURSOR_HOOKS_FILE:-$HOME/.cursor/hooks.json}" ;;
+    claude) echo "${CLAUDE_SETTINGS_FILE:-$(agent_home claude)/settings.json}" ;;
+    codex) echo "${CODEX_HOOKS_FILE:-$(agent_home codex)/hooks.json}" ;;
+    cursor) echo "${CURSOR_HOOKS_FILE:-$(agent_home cursor)/hooks.json}" ;;
   esac
 }
 
@@ -146,6 +150,7 @@ main() {
     echo "ERROR  jq is required (brew install jq)." >&2
     return 1
   fi
+  agents_check
   local metas=() meta
   for meta in "$SCRIPT_DIR"/*/hook.json; do
     if [[ -f "$meta" ]]; then
@@ -156,9 +161,13 @@ main() {
     echo "No hook.json found under $SCRIPT_DIR — nothing to do."
     return 0
   fi
-  for AGENT in "${AGENTS[@]}"; do
+  for AGENT in "${NEO_AGENT_NAMES[@]}"; do
     SETTINGS_FILE=$(settings_file_for "$AGENT")
     if [[ "$action" == "remove" && ! -f "$SETTINGS_FILE" ]]; then
+      continue
+    fi
+    if [[ "$action" == "add" ]] && ! agent_present "$AGENT"; then
+      echo "SKIP    $AGENT hooks — $AGENT is not installed"
       continue
     fi
     ensure_settings_file

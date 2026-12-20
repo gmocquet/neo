@@ -11,6 +11,7 @@ UPDATER="$SCRIPT_DIR/update.sh"
 TMP_ROOT=$(cd "$(mktemp -d)" && pwd -P)
 trap 'rm -rf "$TMP_ROOT"' EXIT
 export HOME="$TMP_ROOT/home"
+unset NEO_AGENTS
 
 PASS=0
 FAIL=0
@@ -42,7 +43,7 @@ new_case() { # $1 = case name; sets UPSTREAM and CHECKOUT, the clone being one c
   CHECKOUT="$TMP_ROOT/$1/checkout"
   mkdir -p "$UPSTREAM/scripts"
   cp "$UPDATER" "$UPSTREAM/scripts/update.sh"
-  printf 'sync-add:\n\t@echo synced >> sync.log\n' > "$UPSTREAM/Makefile"
+  printf 'sync-add:\n\t@echo "synced $$NEO_AGENTS" >> sync.log\n' > "$UPSTREAM/Makefile"
   repo -C "$UPSTREAM" init -q -b main
   publish notes.txt "first"
   repo clone -q "$UPSTREAM" "$CHECKOUT"
@@ -224,6 +225,11 @@ check "a clone made at a tag is pinned"             grep -q '^PINNED .*v0.1.0' "
 check "a clone made at a tag stays on it"           test "$(head_of "$CHECKOUT")" = "$(release_of v0.1.0)"
 update latest
 check "latest creates main in a clone made at a tag" test "$(branch_of "$CHECKOUT")" = main -a "$(head_of "$CHECKOUT")" = "$(release_of v0.2.0)"
+
+# 18. the agents to serve reach the reinstall
+new_case agents
+NEO_AGENTS="claude cursor" update
+check "the agents to serve reach the reinstall"     test "$(tail -1 "$CHECKOUT/sync.log")" = "synced claude cursor"
 
 echo "----"
 echo "$PASS passed, $FAIL failed"

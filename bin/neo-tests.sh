@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Test suite for the neo command and neo-link.sh. Run: bash neo-tests.sh
 # Links into throwaway directories via NEO_BIN_DIR and replaces `make` with a
-# stub that records how it is called; never touches the real ~/bin and never
-# installs anything.
+# stub that records how it is called and the agents it is given; never touches
+# the real ~/bin and never installs anything.
 
 set -u
 
@@ -13,6 +13,7 @@ LINKER="$SCRIPT_DIR/neo-link.sh"
 TMP_ROOT=$(cd "$(mktemp -d)" && pwd -P)
 trap 'rm -rf "$TMP_ROOT"' EXIT
 export HOME="$TMP_ROOT/home"
+unset NEO_AGENTS
 
 PASS=0
 FAIL=0
@@ -74,7 +75,7 @@ check "neo finds the repository through symlinks" test "$("$TMP_ROOT/path/neo" h
 
 STUBS="$TMP_ROOT/stubs"
 mkdir -p "$STUBS"
-printf '#!/usr/bin/env bash\necho "$*" > "$CALL"\n' > "$STUBS/make"
+printf '#!/usr/bin/env bash\necho "$*" > "$CALL"\necho "${NEO_AGENTS:-}" > "$CALL.agents"\n' > "$STUBS/make"
 chmod +x "$STUBS/make"
 export CALL="$TMP_ROOT/call"
 
@@ -95,6 +96,37 @@ check "neo versions runs the versions target"  runs "versions" versions
 check "neo version runs the version target"    runs "version" version
 check "neo alone lists the commands"           runs "help"
 check "extra arguments reach make"             runs "versions CLAUDE_SKILLS_DIR=/x" versions CLAUDE_SKILLS_DIR=/x
+
+# --- neo --agent -----------------------------------------------------------
+
+serves() { # $1 = agents expected to reach make, $2 = expected make arguments, $3... = neo arguments
+  local agents=$1
+  shift
+  runs "$@" && [[ "$(cat "$CALL.agents")" == "$agents" ]]
+}
+
+with() { # $1 = VARIABLE=value, $2... = command to run with it set
+  local setting=$1
+  shift
+  (export "$setting"; "$@")
+}
+
+refuses() { # $@ = neo arguments that must fail without running make
+  rm -f "$CALL"
+  ! PATH="$STUBS:$PATH" "$BIN/neo" "$@" >/dev/null 2>"$TMP_ROOT/stderr" && [[ ! -e "$CALL" ]]
+}
+
+check "no --agent leaves the agents to detection" serves "" "update" update
+check "neo update takes the agents to serve"   serves "claude cursor" "update" update --agent claude --agent cursor
+check "neo update takes a version and agents"  serves "claude" "update VERSION=v0.3.1" update v0.3.1 --agent claude
+check "the agents may come before the version" serves "claude" "update VERSION=v0.3.1" update --agent claude v0.3.1
+check "neo sync takes the agents to serve"     serves "codex" "sync-add" sync --agent codex
+check "--agent=<name> is understood"           serves "cursor" "sync-add" sync --agent=cursor
+check "a list given by NEO_AGENTS is kept"     with NEO_AGENTS=cursor serves "cursor" "sync-add" sync
+check "the agents may come before the command" serves "claude" "sync-add" --agent claude sync
+check "an unknown agent runs nothing"          refuses update --agent gemini
+check "an unknown agent is named"              grep -q "gemini" "$TMP_ROOT/stderr"
+check "--agent without a name runs nothing"    refuses update --agent
 
 echo "----"
 echo "$PASS passed, $FAIL failed"

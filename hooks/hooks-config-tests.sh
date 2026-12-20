@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Test suite for hooks-config.sh. Run: bash hooks-config-tests.sh
 # Operates on throwaway files via CLAUDE_SETTINGS_FILE, CODEX_HOOKS_FILE and
-# CURSOR_HOOKS_FILE, under a throwaway HOME; never touches the real
-# ~/.claude/settings.json, ~/.codex/hooks.json or ~/.cursor/hooks.json.
+# CURSOR_HOOKS_FILE, under a throwaway HOME and with the agents named through
+# NEO_AGENTS; never touches the real ~/.claude/settings.json,
+# ~/.codex/hooks.json or ~/.cursor/hooks.json, and never looks at the agents of
+# the machine.
 
 set -u
 
@@ -11,7 +13,9 @@ MANAGER="$SCRIPT_DIR/hooks-config.sh"
 TMP_ROOT=$(mktemp -d)
 trap 'rm -rf "$TMP_ROOT"' EXIT
 export HOME="$TMP_ROOT/home"
-unset CODEX_HOME
+unset CODEX_HOME CURSOR_HOME
+export CODEX_APP="$TMP_ROOT/no-app"
+SERVED="claude codex cursor"
 
 GUARD_CMD="$SCRIPT_DIR/no-secrets-on-commit/gitleaks-guard.sh"
 ATTR_CMD="$SCRIPT_DIR/no-ai-attribution-on-commit/attribution-guard.sh"
@@ -29,9 +33,13 @@ check() { # $1 = test name, $2 = jq assertion, $3 = settings file
   fi
 }
 
-manage() { # $1 = add|remove, $2 = case directory holding the three files
-  CLAUDE_SETTINGS_FILE="$2/claude.json" CODEX_HOOKS_FILE="$2/codex.json" CURSOR_HOOKS_FILE="$2/cursor.json" \
+manage() { # $1 = add|remove, $2 = case directory holding the three files; SERVED names the agents present
+  NEO_AGENTS="$SERVED" CLAUDE_SETTINGS_FILE="$2/claude.json" CODEX_HOOKS_FILE="$2/codex.json" CURSOR_HOOKS_FILE="$2/cursor.json" \
     bash "$MANAGER" "$1"
+}
+
+ours() { # $1 = hooks file; prints how many entries of this repository it holds
+  jq --arg dir "$SCRIPT_DIR/" '[.. | strings | select(startswith($dir))] | length' "$1"
 }
 
 # --- Claude Code ------------------------------------------------------------
@@ -140,11 +148,77 @@ else
   fi
 fi
 
-# 9. the default targets resolve under HOME (here a throwaway one)
-bash "$MANAGER" add >/dev/null
+# 9. the default targets resolve under HOME (here a throwaway one), and are
+#    created for the agents that are named
+NEO_AGENTS="claude codex cursor" bash "$MANAGER" add >/dev/null
 check "defaults: Claude Code settings under HOME" '.hooks.PreToolUse | length == 1' "$HOME/.claude/settings.json"
 check "defaults: Codex hooks under HOME"   '.hooks.PreToolUse | length == 1' "$HOME/.codex/hooks.json"
 check "defaults: Cursor hooks under HOME"  '.hooks.preToolUse | length == 2' "$HOME/.cursor/hooks.json"
+
+# --- agents that are not installed ----------------------------------------
+
+verify() { # $1 = test name, $2... = command that must succeed
+  local name=$1
+  shift
+  if "$@" >/dev/null 2>&1; then
+    echo "PASS  $name"
+    PASS=$((PASS + 1))
+  else
+    echo "FAIL  $name — command: $*"
+    FAIL=$((FAIL + 1))
+  fi
+}
+
+# 10. an absent agent is skipped, reported, and nothing is created for it
+C6="$TMP_ROOT/claude-only"
+SERVED="claude"
+manage add "$C6" >"$TMP_ROOT/claude-only.out"
+check "absent agents: the agent present is served" '.hooks.PreToolUse | length == 1' "$C6/claude.json"
+verify "absent agents: no Codex file is created"   test ! -e "$C6/codex.json"
+verify "absent agents: no Cursor file is created"  test ! -e "$C6/cursor.json"
+verify "absent agents: Codex is reported"          grep -q "^SKIP    codex hooks — codex is not installed" "$TMP_ROOT/claude-only.out"
+verify "absent agents: Cursor is reported"         grep -q "^SKIP    cursor hooks — cursor is not installed" "$TMP_ROOT/claude-only.out"
+
+# 11. under the default targets, the directory of an absent agent is not created
+HOME="$TMP_ROOT/home-claude" NEO_AGENTS="claude" bash "$MANAGER" add >/dev/null
+verify "absent agents: Claude Code is served under HOME" test -f "$TMP_ROOT/home-claude/.claude/settings.json"
+verify "absent agents: no ~/.codex is created"     test ! -e "$TMP_ROOT/home-claude/.codex"
+verify "absent agents: no ~/.cursor is created"    test ! -e "$TMP_ROOT/home-claude/.cursor"
+
+# 12. add removes nothing for an agent that is gone, remove still reaches it
+C7="$TMP_ROOT/gone"
+SERVED="claude codex cursor"
+manage add "$C7" >/dev/null
+SERVED="claude"
+manage add "$C7" >/dev/null
+verify "an agent gone keeps its hooks on add"      test "$(ours "$C7/cursor.json")" = 2
+manage remove "$C7" >/dev/null
+verify "remove still reaches an agent gone"        test "$(ours "$C7/cursor.json")" = 0
+verify "codex: remove still reaches an agent gone" test "$(ours "$C7/codex.json")" = 0
+
+# 13. a name that is not an agent aborts before any write
+C8="$TMP_ROOT/unknown"
+SERVED="claude gemini"
+if manage add "$C8" >/dev/null 2>&1; then
+  echo "FAIL  unknown agent name aborts"
+  FAIL=$((FAIL + 1))
+else
+  echo "PASS  unknown agent name aborts"
+  PASS=$((PASS + 1))
+fi
+verify "unknown agent name writes nothing"         test ! -e "$C8"
+
+# 14. without a list, an agent is served because its directory exists: only the
+#     tools the manager needs are on the PATH, so no agent program is found
+TOOLS="$TMP_ROOT/tools"
+mkdir -p "$TOOLS" "$TMP_ROOT/home-cursor/.cursor"
+for tool in bash jq dirname basename mkdir mv awk sed cat; do
+  ln -s "$(command -v "$tool")" "$TOOLS/$tool"
+done
+HOME="$TMP_ROOT/home-cursor" PATH="$TOOLS" bash "$MANAGER" add >/dev/null
+verify "detection: the agent with a directory is served" test "$(ours "$TMP_ROOT/home-cursor/.cursor/hooks.json")" = 2
+verify "detection: no ~/.claude is created"        test ! -e "$TMP_ROOT/home-cursor/.claude"
+verify "detection: no ~/.codex is created"         test ! -e "$TMP_ROOT/home-cursor/.codex"
 
 echo "----"
 echo "$PASS passed, $FAIL failed"

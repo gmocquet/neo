@@ -6,6 +6,8 @@
 #   neo update vX.Y.Z   install that release and stay on it
 #   neo update latest   follow the latest release again
 #   neo sync       install everything (skills, hooks, plugins)
+#   neo update --agent claude --agent cursor   install for those agents only
+#   neo sync --agent codex                     the same, without updating
 #   neo unsync     remove everything this repository installed
 #   neo version    print the release this checkout is on
 #   neo versions   compare the repository with what each agent has installed
@@ -17,6 +19,10 @@
 # for sync-add and sync-remove, and the version given to update reaching make
 # as VERSION. The repository is found from this script's own location,
 # following the symlink that `make neo-link` puts in ~/bin.
+#
+# An install serves the agents present on the machine. --agent <name>, once per
+# agent, names the agents to serve instead (claude, codex, cursor): it reaches
+# make as the NEO_AGENTS environment variable (see scripts/agents.sh).
 
 set -euo pipefail
 
@@ -31,7 +37,10 @@ resolve() { # $1 = path; follows symlinks down to the real file
 }
 
 NEO_HOME=$(cd "$(dirname "$(resolve "${BASH_SOURCE[0]}")")/.." && pwd)
+source "$NEO_HOME/scripts/agents.sh"
 
+agents_take_flags "$@"
+set -- ${AGENTS_REST[@]+"${AGENTS_REST[@]}"}
 command=${1:-help}
 [[ $# -eq 0 ]] || shift
 case "$command" in
