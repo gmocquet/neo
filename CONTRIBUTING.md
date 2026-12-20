@@ -54,19 +54,22 @@ The `release` workflow starts when a pull request is merged. In order:
 
 1. It finds the pull request of the merged commit and reads all its commits.
 2. It computes the next version. Nothing is written yet and no tag exists.
-3. It writes a section at the top of [CHANGELOG.md](CHANGELOG.md): the version,
+3. It archives the OpenSpec changes whose tasks are all complete. This part is
+   a workflow of its own, `workflow-openspec-archive.yml`, which the release
+   calls and gives no secret: OpenSpec runs where no credential exists, and
+   hands its result back as a patch.
+4. It writes a section at the top of [CHANGELOG.md](CHANGELOG.md): the version,
    the date, the pull request, and its commits grouped by type by the
    [Release Changelog Builder](https://github.com/mikepenz/release-changelog-builder-action)
    action.
-4. It archives the OpenSpec changes whose tasks are all complete.
 5. It commits that on `main` as `chore(release): vX.Y.Z`.
 6. It creates the annotated tag `vX.Y.Z` on that commit, with the changelog
    section as its message.
 7. It pushes the commit and the tag together.
 
 The tag therefore contains the changes of the pull request, its changelog
-section and the archived changes. Step 4 is where a future release-time
-operation, such as refreshing generated documentation, would be added.
+section and the archived changes. A future release-time operation, such as
+refreshing generated documentation, would be added after step 4.
 
 After a merge, `main` gains the release commit a minute or so later, so a local
 `main` is one commit behind: `git pull`, or `neo update` on a machine that only
