@@ -7,6 +7,14 @@ describes how a release is made.
 
 Changes made before `v0.0.1` are in the git history.
 
+## v0.3.0 — 2026-12-20
+
+feat(install): skip the agents that are not installed ([#37](https://github.com/gmocquet/neo/pull/37))
+
+### Features
+
+- feat(install): skip the agents that are not installed
+
 ## v0.2.0 — 2026-12-20
 
 feat(neo): install the latest release or a pinned one ([#36](https://github.com/gmocquet/neo/pull/36))
