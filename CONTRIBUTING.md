@@ -62,7 +62,9 @@ The `release` workflow starts when a pull request is merged. In order:
    the date, the pull request, and its commits grouped by type by the
    [Release Changelog Builder](https://github.com/mikepenz/release-changelog-builder-action)
    action.
-5. It commits that on `main` as `chore(release): vX.Y.Z`.
+5. It commits that on `main` as `[skip ci] chore(release): vX.Y.Z`. The
+   marker keeps the workflows of `main` from running on that commit, which only
+   holds what the release generated.
 6. It creates the annotated tag `vX.Y.Z` on that commit, with the changelog
    section as its message.
 7. It pushes the commit and the tag together.
