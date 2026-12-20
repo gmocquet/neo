@@ -9,8 +9,13 @@ name: release
 #   key      only when the NEO_RELEASE_KEY secret is missing: generates the
 #            deploy key through the repository settings, then starts the
 #            workflow again
-#   release  writes the changelog, archives the completed changes, commits,
-#            tags, and pushes commit and tag together with the release key
+#   openspec calls workflow-openspec-archive.yml, which archives the completed
+#            OpenSpec changes and hands them back as a patch
+#   release  applies that patch, writes the changelog, commits, tags, and
+#            pushes commit and tag together with the release key
+#
+# The plan job decides once which commit of main the release starts from: the
+# archive and the release commit are both built on it.
 #
 # main is protected, so the release commit is pushed with a deploy key that the
 # ruleset lets through; what that key pushes starts the other workflows of
@@ -18,9 +23,9 @@ name: release
 # released again.
 #
 # Credentials: the checkouts keep none. The third-party action runs in a job
-# that can only read. The administration token is given to one step of the key
-# job, the release key to the publishing step alone. This workflow never runs
-# for a pull request.
+# that can only read, and OpenSpec in a called workflow that is given no secret.
+# The administration token is given to one step of the key job, the release key
+# to the publishing step alone. This workflow never runs for a pull request.
 #
 # The rules — version, changelog, what gets archived — live in
 # scripts/release.py; CONTRIBUTING.md describes the flow.
@@ -61,6 +66,7 @@ jobs:
       pr: ${{ steps.plan.outputs.pr }}
       title: ${{ steps.plan.outputs.title }}
       url: ${{ steps.plan.outputs.url }}
+      target: ${{ steps.plan.outputs.target }}
       has_key: ${{ steps.plan.outputs.has_key }}
       commits: ${{ steps.changelog.outputs.changelog }}
     steps:
@@ -80,6 +86,7 @@ jobs:
           else
             uv run --quiet python scripts/release.py plan --repo "$GITHUB_REPOSITORY" --sha "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
           fi
+          echo "target=$(git rev-parse origin/main)" >> "$GITHUB_OUTPUT"
           echo "has_key=$HAS_KEY" >> "$GITHUB_OUTPUT"
       - name: Build the changelog section
         id: changelog
@@ -126,8 +133,17 @@ jobs:
           fi
           gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref main -f pr="$PR" -f attempt="$((ATTEMPT + 1))"
 
-  release:
+  openspec:
     needs: plan
+    if: needs.plan.outputs.release == 'true' && needs.plan.outputs.has_key == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/workflow-openspec-archive.yml
+    with:
+      ref: ${{ needs.plan.outputs.target }}
+
+  release:
+    needs: [plan, openspec]
     if: needs.plan.outputs.release == 'true' && needs.plan.outputs.has_key == 'true'
     runs-on: ubuntu-latest
     permissions:
@@ -141,13 +157,19 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
         with:
-          ref: main
+          ref: ${{ needs.plan.outputs.target }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-node@v7.2.0
-        with:
-          node-version: 26
       - uses: astral-sh/setup-uv@v10.4.2
+      - name: Fetch the archived OpenSpec changes
+        if: needs.openspec.outputs.changed == 'true'
+        uses: actions/download-artifact@v8.0.2
+        with:
+          name: openspec-archive
+          path: ${{ runner.temp }}/openspec-archive
+      - name: Apply the archived OpenSpec changes
+        if: needs.openspec.outputs.changed == 'true'
+        run: git apply --index "$RUNNER_TEMP/openspec-archive/openspec-archive.patch"
       - name: Write the changelog section
         env:
           COMMITS: ${{ needs.plan.outputs.commits }}
@@ -156,8 +178,6 @@ jobs:
           uv run --quiet python scripts/release.py changelog \
             --version "$VERSION" --title "$TITLE" --pr "$PR" --url "$URL" \
             --body-file "$RUNNER_TEMP/commits.md" --notes-file "$RUNNER_TEMP/notes.md"
-      - name: Archive the completed OpenSpec changes
-        run: uv run --quiet python scripts/release.py archive
       # Further release-time operations go here, before the commit: each one
       # changes the working tree and nothing else.
       - name: Commit the release

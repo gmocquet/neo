@@ -50,7 +50,8 @@ neo/
 ├── Makefile          # `make sync-add` — install the skills and hooks; `make test`
 ├── .github/
 │   ├── repo-settings/  # GitHub repo configuration as code (export / apply)
-│   └── workflows/      # pre-commit and tests on every pull request; release on every merge
+│   └── workflows/      # pre-commit and tests on every pull request; release on every merge;
+│                       # workflow-* files are reusable workflows, called by the others
 ├── hooks/            # Claude Code hooks — deterministic guardrails
 │   ├── hooks-config.sh
 │   ├── no-ai-attribution-on-commit/
@@ -480,7 +481,8 @@ reads all the commits of the pull request, computes the next
 [semantic version](https://semver.org) from the strongest one, writes a section
 of [CHANGELOG.md](CHANGELOG.md), archives the completed OpenSpec changes,
 commits that on `main` and tags it `vX.Y.Z`. The tag holds the pull request,
-its changelog section and the archive.
+its changelog section and the archive. The archive is a workflow of its own,
+`workflow-openspec-archive.yml`, which the release calls and gives no secret.
 
 ```bash
 git tag --list 'v*' --sort=-v:refname | head   # the releases, newest first

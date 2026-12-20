@@ -1,0 +1,65 @@
+name: workflow-openspec-archive
+
+# Archives the completed OpenSpec changes for a release. Reusable: it never
+# starts on its own, the release workflow calls it.
+#
+# It works from the commit it is given, archives every change whose tasks are
+# all complete, and hands the result back as a patch: a called workflow runs on
+# a machine of its own, so the release cannot read its working tree. The
+# release applies that patch before it creates the release commit.
+#
+# It names no secret. OpenSpec is third-party tooling, kept here in a job where
+# no credential exists. Which changes are complete is decided in
+# scripts/release.py.
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: Commit of main the release starts from.
+        required: true
+        type: string
+    outputs:
+      changed:
+        description: "'true' when at least one change was archived, and a patch was uploaded."
+        value: ${{ jobs.archive.outputs.changed }}
+
+permissions:
+  contents: read
+
+jobs:
+  archive:
+    runs-on: ubuntu-latest
+    outputs:
+      changed: ${{ steps.patch.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 26
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: Archive the completed OpenSpec changes
+        run: uv run --quiet python scripts/release.py archive
+      - name: Turn the archive into a patch
+        id: patch
+        run: |
+          git add -A -- openspec
+          if git diff --cached --quiet; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "No completed OpenSpec change to archive." >> "$GITHUB_STEP_SUMMARY"
+          else
+            git diff --cached --binary > "$RUNNER_TEMP/openspec-archive.patch"
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            git diff --cached --stat >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Hand the patch to the release
+        if: steps.patch.outputs.changed == 'true'
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: openspec-archive
+          path: ${{ runner.temp }}/openspec-archive.patch
+          if-no-files-found: error
+          retention-days: 1
