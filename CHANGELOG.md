@@ -7,6 +7,19 @@ describes how a release is made.
 
 Changes made before `v0.0.1` are in the git history.
 
+## v0.2.0 — 2026-12-20
+
+feat(neo): install the latest release or a pinned one ([#36](https://github.com/gmocquet/neo/pull/36))
+
+### Features
+
+- feat(neo): install the latest release or a pinned one
+
+### Other
+
+- docs(openspec): propose install-chosen-release
+- docs: describe the release in two stages and the pin
+
 ## v0.1.3 — 2026-12-20
 
 chore(ci): skip the workflows of main on the release commit ([#35](https://github.com/gmocquet/neo/pull/35))
