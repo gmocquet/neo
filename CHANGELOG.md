@@ -7,6 +7,16 @@ describes how a release is made.
 
 Changes made before `v0.0.1` are in the git history.
 
+## v0.1.2 — 2026-12-20
+
+refactor(release): archive OpenSpec changes in a workflow of its own ([#34](https://github.com/gmocquet/neo/pull/34))
+
+### Other
+
+- docs(openspec): propose archive-in-reusable-workflow
+- refactor(release): archive OpenSpec changes in a workflow of its own
+- docs: describe the archive workflow
+
 ## v0.1.1 — 2026-12-19
 
 chore(deps): update Python, tools and actions to their latest stable releases ([#33](https://github.com/gmocquet/neo/pull/33))
