@@ -57,6 +57,12 @@ prints "commits after the release are counted"            "v0.0.1 (+2 commits)"
 repo tag -a v0.1.0 -m "an annotated release"
 prints "the latest release wins, annotated or not"        "v0.1.0"
 
+repo checkout -q --detach v0.1.0
+prints "a checkout pinned to a release says so"            "v0.1.0 (pinned)"
+
+repo checkout -q --detach main~1
+prints "a detached checkout off a release is not pinned"   "v0.0.1 (+1 commit)"
+
 echo "----"
 echo "$PASS passed, $FAIL failed"
 [[ "$FAIL" -eq 0 ]]

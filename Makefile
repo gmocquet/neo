@@ -55,8 +55,8 @@ sync-remove: skills-unlink hooks-remove plugins-remove neo-unlink ## Remove ever
 version: ## Show the release this checkout is on, and how many commits it holds after it
 	@"$(CURDIR)/scripts/version.sh"
 
-update: ## Pull the latest main over HTTPS (fast-forward only), then reinstall everything; a modified checkout is left alone
-	@"$(CURDIR)/scripts/update.sh"
+update: ## Install the latest release, or VERSION=vX.Y.Z to stay on one, VERSION=latest to follow again; then reinstall everything
+	@"$(CURDIR)/scripts/update.sh" "$(VERSION)"
 
 neo-link: ## Symlink the `neo` command into ~/bin (skipped when that directory does not exist)
 	@"$(CURDIR)/bin/neo-link.sh" link

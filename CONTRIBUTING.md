@@ -14,6 +14,7 @@ merge is automatic.
 | 5 | CI | `pre-commit` and `tests`, on Linux and macOS |
 | 6 | you | Merge — squash is the only method |
 | 7 | CI | [Release](#what-a-release-does): version, changelog, archive, commit, tag |
+| 8 | each machine | `neo update` installs the latest release, or stays on the one it is pinned to |
 
 Before pushing, `make test` runs every suite and `make specs-validate` checks
 the specs; both also run in CI.
@@ -75,7 +76,8 @@ refreshing generated documentation, would be added after step 4.
 
 After a merge, `main` gains the release commit a minute or so later, so a local
 `main` is one commit behind: `git pull`, or `neo update` on a machine that only
-uses neo. `neo version` prints the release a checkout is on.
+uses neo. `neo update` installs the latest release, never a commit that is not
+released yet, and `neo version` prints the release a checkout is on.
 
 `CHANGELOG.md` is written by the workflow. Do not edit it by hand.
 
@@ -131,3 +133,6 @@ already released does nothing.
 A release is never rewritten: tags are not moved or deleted. To undo a change,
 merge a pull request that reverts it. That pull request is released like any
 other, with the next version.
+
+A machine does not have to wait for that: `neo update vX.Y.Z` puts it back on
+an earlier release at once, and keeps it there until `neo update latest`.
