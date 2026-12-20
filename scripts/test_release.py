@@ -132,8 +132,10 @@ class ReleasedOnceTest(unittest.TestCase):
     def test_release_commits_record_their_pull_request(self):
         self.add_commit("feat: a thing (#30)")
         self.add_commit("chore(release): v0.0.1", "Pull-Request: #30")
+        self.add_commit("feat: another thing (#32)")
+        self.add_commit("[skip ci] chore(release): v0.1.0", "Pull-Request: #32")
         self.add_commit("fix: mention Pull-Request: #99 inside a sentence (#31)")
-        self.assertEqual(release.released_pull_requests(self.git("log", "--format=%B")), {30})
+        self.assertEqual(release.released_pull_requests(self.git("log", "--format=%B")), {30, 32})
 
     def test_no_release_yet(self):
         self.add_commit("feat: a thing (#30)")
@@ -155,7 +157,7 @@ class PlanTest(unittest.TestCase):
         }
         self.commits = [commit("fix: a"), commit("feat: b"), commit("docs: c")]
         self.tags = "v0.3.1\n"
-        self.log = "chore(release): v0.3.1\n\nPull-Request: #29\n"
+        self.log = "[skip ci] chore(release): v0.3.1\n\nPull-Request: #29\n"
         self.asked = []
 
     def api(self, path: str, paginate: bool = False):
@@ -203,7 +205,7 @@ class PlanTest(unittest.TestCase):
         self.assertEqual(self.plan()["release"], "false")
 
     def test_a_pull_request_already_released_is_not_released_again(self):
-        self.log += "\nchore(release): v0.3.2\n\nPull-Request: #30\n"
+        self.log += "\n[skip ci] chore(release): v0.3.2\n\nPull-Request: #30\n"
         decision = self.plan()
         self.assertEqual(decision["release"], "false")
         self.assertIn("already released", decision["reason"])

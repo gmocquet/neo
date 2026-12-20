@@ -99,15 +99,16 @@ never_runs_for_a_pull_request() {
 }
 
 check "the version is computed before the changelog is written" comes_before 'release.py plan' 'release.py changelog'
-check "the changelog is written before the release commit"     comes_before 'release.py changelog' 'git commit -m "chore(release)'
+check "the changelog is written before the release commit"     comes_before 'release.py changelog' 'git commit -m "[skip ci] chore(release)'
 check "completed changes are archived in a workflow of its own" archive_runs_only_in_its_workflow
 check "the release job waits for the archive"                  grep -qE '^    needs: \[plan, openspec\]$' "$WORKFLOW"
-check "the archive is applied before the release commit"       comes_before 'git apply --index' 'git commit -m "chore(release)'
+check "the archive is applied before the release commit"       comes_before 'git apply --index' 'git commit -m "[skip ci] chore(release)'
 check "the archive and the release start from the same commit" start_from_the_same_commit
 check "the archive patch only holds OpenSpec files"            grep -qF 'git add -A -- openspec' "$ARCHIVE_WORKFLOW"
-check "the tag is created after the release commit"            comes_before 'git commit -m "chore(release)' 'git tag -a'
+check "the tag is created after the release commit"            comes_before 'git commit -m "[skip ci] chore(release)' 'git tag -a'
 check "the tag is published with the commit, atomically"       grep -qF 'git push --atomic' "$WORKFLOW"
 check "the release commit records its pull request"            grep -qF -- '-m "Pull-Request: #$PR"' "$WORKFLOW"
+check "the release commit starts no workflow"                  grep -qF 'git commit -m "[skip ci] chore(release): $VERSION"' "$WORKFLOW"
 check "the changelog action holds no credential"               holds_no_credential "Build the changelog section"
 check "the archive workflow names no secret"                   names_no_secret "$ARCHIVE_WORKFLOW"
 check "the release passes no secret to the archive workflow"   passes_no_secret openspec
