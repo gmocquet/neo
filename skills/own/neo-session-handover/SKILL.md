@@ -1,6 +1,6 @@
 ---
 name: neo-session-handover
-description: Compact the current conversation into a cleaned, full-fidelity context snapshot another agent can pick up. Strips noise (logs, intermediate steps, irrelevant input) without losing any goal-relevant information.
+description: Compact the current conversation into a cleaned, full-fidelity context snapshot another agent can pick up. Strips noise (logs, intermediate steps, irrelevant input) without losing any goal-relevant information, then reviews the snapshot five times against the session and asks the user about what it cannot decide to keep.
 argument-hint: "Which remaining steps should the next session focus on?"
 disable-model-invocation: true
 ---
@@ -12,6 +12,8 @@ Produce a document that lets a fresh agent continue this work with **zero loss o
 This is **not a summary**. It is the full, current context with the noise removed. Do not abstract, paraphrase, generalise, or shorten the substance. Keep the actual content; only strip what carries no signal for the goal. When in doubt about whether something is signal or noise, keep it.
 
 Save the document to `./tmp/contexte/` in the current project (create the directory if it does not exist). Name the file with the generation date, e.g. `handover-2026-06-22-1545.md`.
+
+Once it is saved, review it five times against the session, as described under [Review the snapshot against the session](#review-the-snapshot-against-the-session-five-passes). The review updates that same file; it never creates another one.
 
 ## Header metadata (captured at dump time)
 
@@ -69,6 +71,48 @@ The document must contain these sections, in this order. None may be omitted. If
 
 ## Don't duplicate existing artifacts
 If information already lives in another artifact (PRD, plan, ADR, issue, commit, diff, doc, and so on), do not copy it into the handover. Reference it by file path or URL instead.
+
+## Review the snapshot against the session (five passes)
+
+One draft is not enough. In a long session, what has become obvious is exactly what a first draft leaves out: a decision taken in passing, a file touched early on, a preference the user gave once. So once the file is saved, review it five times in a row against the session.
+
+**Never create another file.** Every pass updates the handover in place, with the Edit tool.
+
+Each pass, in order:
+
+1. Read the handover back in full from disk with the Read tool: the file as it is now, not your memory of what you wrote.
+2. Go through the whole session again and compare it with the file. Look for anything goal-relevant the file does not carry: a decision or its reason, a constraint, a file, path, branch, tag, pull request or URL, a step and its real status, a command or tool the work relies on, something promised and not done.
+3. Sort each missing element with the Keep and Drop rules above:
+   - it clearly belongs: add it to the section it belongs to;
+   - it is clearly noise: leave it out;
+   - you cannot decide: set it aside for the user, see below.
+4. Update the file. The required structure, the rule against secrets and the rule against duplicating existing artifacts hold in every pass: add a reference, not a copy.
+5. Tell the user in one line what the pass added, or that it added nothing.
+
+Every pass sweeps the whole session, with one emphasis of its own so that five passes are not the same look five times:
+
+| Pass | Emphasis |
+| ---- | -------- |
+| 1    | The goal, the plan, the decisions and the reasons behind them |
+| 2    | Files, paths, branches, tags, pull requests, URLs |
+| 3    | Steps and their real status: done, in flight, promised and not done |
+| 4    | What the user asked for, refused, corrected or prefers |
+| 5    | The environment: skills, CLIs, MCPs, what needs authenticating. Then a last read for contradictions and superseded content |
+
+Run all five passes, even when one adds nothing.
+
+### Ask the user about what you cannot decide
+
+Do not settle a doubtful element on your own. At the end of a pass, if elements were set aside, ask the user whether each one goes in or stays out, and wait for the answer before the next pass.
+
+- Use the question tool of the host when there is one, plain text otherwise.
+- For each element, say in a few words what it is, why it might matter to the next agent, and why it might be noise. The choices are to include it or to exclude it.
+- Apply the answers to the file at once.
+- Never ask about the same element twice: an excluded element stays out in the later passes.
+- Record under `## Key context & decisions` what the user chose to exclude, named in a few words and never with its content, so that neither a later pass nor the next agent adds it back.
+- If the user cannot be asked, or does not answer, keep the element: when in doubt, keep.
+
+After the fifth pass, give the path of the file, then one line per pass: what it added, and what the user was asked.
 
 ## Focus
 $ARGUMENTS
