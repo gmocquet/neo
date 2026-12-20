@@ -7,6 +7,16 @@ describes how a release is made.
 
 Changes made before `v0.0.1` are in the git history.
 
+## v0.1.3 — 2026-12-20
+
+chore(ci): skip the workflows of main on the release commit ([#35](https://github.com/gmocquet/neo/pull/35))
+
+### Other
+
+- docs(openspec): propose skip-ci-on-release-commit
+- chore(ci): skip the workflows of main on the release commit
+- docs: give the new name of the release commit
+
 ## v0.1.2 — 2026-12-20
 
 refactor(release): archive OpenSpec changes in a workflow of its own ([#34](https://github.com/gmocquet/neo/pull/34))
