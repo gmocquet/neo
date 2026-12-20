@@ -10,13 +10,26 @@
 # Checks the tools the install relies on, installs the pinned gitleaks when it
 # is missing — the no-secrets-on-commit hook blocks every commit without it —
 # then installs everything (skills, hooks, plugins) for the agents present.
+#
+# An agent is present once it has run on the machine or its program is on the
+# PATH (see scripts/agents.sh). Where no agent has run yet, name the ones to
+# serve, once per agent among claude, codex and cursor:
+#
+#   ~/.neo/bootstrap.sh --agent claude --agent codex
 
 set -euo pipefail
 
 NEO_HOME=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+source "$NEO_HOME/scripts/agents.sh"
 
 main() {
   local tool missing="" bin_dir
+  agents_take_flags "$@"
+  if [[ "${#AGENTS_REST[@]}" -gt 0 ]]; then
+    echo "ERROR  unknown argument: ${AGENTS_REST[0]}" >&2
+    echo "Usage: bootstrap.sh [--agent claude|codex|cursor]..." >&2
+    return 2
+  fi
   for tool in git make jq; do
     command -v "$tool" >/dev/null 2>&1 || missing="$missing $tool"
   done

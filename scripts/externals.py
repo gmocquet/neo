@@ -29,7 +29,9 @@ PLUGINS_DIR = Path("plugins/external")
 PLUGINS_CONFIG = Path("plugins/plugins.json")
 REPORT = Path("EXTERNALS.md")
 UNDECLARED = "not declared"
+NOT_INSTALLED = "not installed"
 INSTALL_MARKER = ".neo-plugin"
+AGENTS_SCRIPT = Path(__file__).resolve().parent / "agents.sh"
 
 # The manifest each agent reads inside a plugin, and the marketplace it reads here.
 AGENTS = {
@@ -368,6 +370,28 @@ def drift(root: Path) -> list[str]:
 # --- versions -------------------------------------------------------------
 
 
+# The agents that read each skill directory.
+SKILL_READERS = {"Claude Code": {"claude"}, "Codex / Cursor": {"codex", "cursor"}}
+
+
+def agents_present() -> set[str]:
+    """The agents this machine has, as the installers decide it."""
+    listing = subprocess.run(
+        ["bash", str(AGENTS_SCRIPT), "present"], capture_output=True, text=True
+    )
+    if listing.returncode:
+        raise SystemExit(listing.stderr.strip())
+    return set(listing.stdout.split())
+
+
+def agent_program(agent: str) -> str:
+    """The program the installers drive an agent with, or its bare name when none is found."""
+    found = subprocess.run(
+        ["bash", str(AGENTS_SCRIPT), "command", agent], capture_output=True, text=True
+    )
+    return found.stdout.strip() or agent
+
+
 def skill_dirs() -> dict[str, Path]:
     home = Path.home()
     return {
@@ -403,11 +427,11 @@ def claude_plugin_state(plugin_id: str, expected: str) -> str:
     return "ok" if version == expected else f"DIFFERS ({version})"
 
 
-def codex_plugin_state(plugin_id: str, expected: str) -> str:
+def codex_plugin_state(plugin_id: str, expected: str, program: str = "codex") -> str:
     """Describe the plugin as `codex plugin list` reports it."""
     try:
         listing = subprocess.run(
-            ["codex", "plugin", "list"], check=True, capture_output=True, text=True
+            [program, "plugin", "list"], check=True, capture_output=True, text=True
         )
     except (OSError, subprocess.CalledProcessError):
         return "not checked"
@@ -436,13 +460,16 @@ def table(rows: list[list[str]]) -> str:
 
 
 def versions(root: Path) -> str:
+    present = agents_present()
     targets = skill_dirs()
     skills = [["SKILL", "REPOSITORY", *(label.upper() for label in targets)]]
     for item in skill_externals(root):
         row = [item.name, item.version if item.version != UNDECLARED else item.pin]
-        for directory in targets.values():
+        for label, directory in targets.items():
             row.append(
                 installed_state(root / SKILLS_DIR / item.name, directory / item.name, item.version)
+                if SKILL_READERS[label] & present
+                else NOT_INSTALLED
             )
         skills.append(row)
     sections = [table(skills)]
@@ -450,6 +477,7 @@ def versions(root: Path) -> str:
     config = plugins_config(root)
     if config["plugins"]:
         cursor_home = Path(os.environ.get("CURSOR_HOME") or Path.home() / ".cursor")
+        codex = agent_program("codex")
         plugins = [["PLUGIN", "REPOSITORY", "CLAUDE CODE", "CODEX", "CURSOR"]]
         for plugin in sorted(config["plugins"], key=lambda p: p["name"]):
             manifests = manifest_versions(root / PLUGINS_DIR / plugin["name"])
@@ -458,11 +486,17 @@ def versions(root: Path) -> str:
                 [
                     plugin["name"],
                     tag_version(plugin["tag"]) or plugin["commit"][:7],
-                    claude_plugin_state(plugin_id, manifests.get("Claude Code", "")),
-                    codex_plugin_state(plugin_id, manifests.get("Codex", "")),
+                    claude_plugin_state(plugin_id, manifests.get("Claude Code", ""))
+                    if "claude" in present
+                    else NOT_INSTALLED,
+                    codex_plugin_state(plugin_id, manifests.get("Codex", ""), codex)
+                    if "codex" in present
+                    else NOT_INSTALLED,
                     cursor_plugin_state(
                         cursor_home / "plugins/local" / plugin["name"], plugin["commit"]
-                    ),
+                    )
+                    if "cursor" in present
+                    else NOT_INSTALLED,
                 ]
             )
         sections.append(table(plugins))

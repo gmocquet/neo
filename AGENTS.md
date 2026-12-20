@@ -9,6 +9,9 @@
   `~/.claude/skills` and `~/.agents/skills`, hooks are registered in each
   agent's configuration (`~/.claude/settings.json`, `~/.codex/hooks.json`,
   `~/.cursor/hooks.json`), plugins go through each agent's own plugin mechanism.
+  Only the agents present on the machine are served: `scripts/agents.sh` holds
+  that one rule, every installer sources it, and `--agent <name>` on
+  `neo update`, `neo sync` and `bootstrap.sh` names the agents instead.
   `bootstrap.sh` does it on a new machine or in a cloud session, and
   `neo update` (`bin/neo`, a thin front for the Makefile) brings a machine to
   the latest release, or keeps it on the one it is pinned to
@@ -65,7 +68,9 @@
   Linux.
 - A test only ever touches throwaway directories: it overrides `HOME` and the
   target variables of the script under test, replaces agent CLIs with stubs, and
-  disables commit signing in any git repository it creates.
+  disables commit signing in any git repository it creates. It never depends on
+  the agents of the machine either: it names them through `NEO_AGENTS`, or
+  restricts the `PATH` and points `CODEX_APP` at a throwaway directory.
 - Don't add inline comments unless it's needed or you have been asked to.
 - Avoid imports inside functions unless necessary.
 

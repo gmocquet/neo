@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Test suite for skills-link.sh. Run: bash skills-link-tests.sh
 # Works on a throwaway source tree and throwaway target directories via
-# NEO_SKILLS_ROOT, CLAUDE_SKILLS_DIR and AGENTS_SKILLS_DIR; never touches the
-# real ~/.claude/skills or ~/.agents/skills.
+# NEO_SKILLS_ROOT, CLAUDE_SKILLS_DIR and AGENTS_SKILLS_DIR, under a throwaway
+# HOME and with the agents named through NEO_AGENTS; never touches the real
+# ~/.claude/skills or ~/.agents/skills, and never looks at the agents of the
+# machine.
 
 set -u
 
@@ -10,6 +12,9 @@ SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 LINKER="$SCRIPT_DIR/skills-link.sh"
 TMP_ROOT=$(cd "$(mktemp -d)" && pwd -P)
 trap 'rm -rf "$TMP_ROOT"' EXIT
+export HOME="$TMP_ROOT/home"
+unset CODEX_HOME CURSOR_HOME
+export CODEX_APP="$TMP_ROOT/no-app"
 
 PASS=0
 FAIL=0
@@ -31,7 +36,8 @@ make_skill() { # $1 = skill directory
   printf -- '---\nname: %s\n---\n' "$(basename "$1")" > "$1/SKILL.md"
 }
 
-new_case() { # $1 = case name; sets ROOT, CLAUDE and AGENTS to fresh directories
+new_case() { # $1 = case name; sets ROOT, CLAUDE and AGENTS to fresh directories, and the three agents present
+  SERVED="claude codex cursor"
   ROOT="$TMP_ROOT/$1/skills"
   CLAUDE="$TMP_ROOT/$1/claude"
   AGENTS="$TMP_ROOT/$1/agents"
@@ -42,7 +48,7 @@ new_case() { # $1 = case name; sets ROOT, CLAUDE and AGENTS to fresh directories
 }
 
 run() { # $1 = link|unlink
-  NEO_SKILLS_ROOT="$ROOT" CLAUDE_SKILLS_DIR="$CLAUDE" AGENTS_SKILLS_DIR="$AGENTS" bash "$LINKER" "$1"
+  NEO_AGENTS="$SERVED" NEO_SKILLS_ROOT="$ROOT" CLAUDE_SKILLS_DIR="$CLAUDE" AGENTS_SKILLS_DIR="$AGENTS" bash "$LINKER" "$1"
 }
 
 points_to() { # $1 = symlink, $2 = expected target
@@ -121,8 +127,50 @@ check "unlink empties the Codex and Cursor directory" test -z "$(entries "$AGENT
 run unlink >/dev/null
 check "unlink is idempotent"                          test "$(entries "$CLAUDE")" = "foreign real "
 
-# 9. the repository's own skills are installable by every agent: Cursor requires
-#    the SKILL.md name to equal the directory name, and names must be unique.
+# 9. a directory none of whose agents is present is skipped, and not created
+new_case claude-only
+SERVED="claude"
+run link >"$TMP_ROOT/claude-only/output"
+check "Claude Code alone: its directory is served"    test "$(entries "$CLAUDE")" = "alpha beta gamma "
+check "Claude Code alone: the shared one is not created" test ! -e "$AGENTS"
+check "Claude Code alone: the shared one is reported" grep -q "^SKIP    $AGENTS " "$TMP_ROOT/claude-only/output"
+
+# 10. the shared directory is served as soon as one of its agents is present
+new_case cursor-only
+SERVED="cursor"
+run link >"$TMP_ROOT/cursor-only/output"
+check "Cursor alone: the shared directory is served"  test "$(entries "$AGENTS")" = "alpha beta gamma "
+check "Cursor alone: Claude Code's is not created"    test ! -e "$CLAUDE"
+check "Cursor alone: Claude Code's is reported"       grep -q "^SKIP    $CLAUDE " "$TMP_ROOT/cursor-only/output"
+new_case codex-only
+SERVED="codex"
+run link >/dev/null
+check "Codex alone: the shared directory is served"   test "$(entries "$AGENTS")" = "alpha beta gamma "
+
+# 11. unlink reaches a directory whose agents are gone, link leaves it alone
+new_case gone
+run link >/dev/null
+SERVED="claude"
+rm -rf "$ROOT/own/beta"
+run link >/dev/null
+check "link prunes nothing for agents that are gone"  test "$(entries "$AGENTS")" = "alpha beta gamma "
+run unlink >/dev/null
+check "unlink still empties their directory"          test -z "$(entries "$AGENTS")"
+
+# 12. a name that is not an agent aborts before any write
+new_case unknown
+SERVED="claude gemini"
+if run link >/dev/null 2>&1; then
+  echo "FAIL  unknown agent name aborts"
+  FAIL=$((FAIL + 1))
+else
+  echo "PASS  unknown agent name aborts"
+  PASS=$((PASS + 1))
+fi
+check "unknown agent name writes nothing"             test ! -e "$CLAUDE" -a ! -e "$AGENTS"
+
+# 13. the repository's own skills are installable by every agent: Cursor requires
+#     the SKILL.md name to equal the directory name, and names must be unique.
 REPO_SKILLS=$(for dir in "$SCRIPT_DIR"/own/*/ "$SCRIPT_DIR"/external/.agents/skills/*/; do
   [[ -f "$dir/SKILL.md" ]] && printf '%s %s\n' "$(basename "$dir")" "$(sed -n 's/^name: *//p' "$dir/SKILL.md" | head -1)"
 done)

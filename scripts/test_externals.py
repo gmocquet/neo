@@ -4,6 +4,8 @@ import contextlib
 import io
 import json
 import os
+import re
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -26,6 +28,11 @@ LOCK = {
         },
     },
 }
+
+
+def cells(line: str) -> list[str]:
+    """The cells of a line of a `versions` table: a cell may hold single spaces."""
+    return re.split(r" {2,}", line.strip())
 
 
 def write_skill(directory: Path, frontmatter: str = "name: x", **manifests: dict) -> Path:
@@ -203,12 +210,49 @@ class VersionsTest(ExternalsTestCase):
         claude, agents = self.home / "claude", self.home / "agents"
         claude.mkdir(parents=True)
         (claude / "from-git").symlink_to(self.root / externals.SKILLS_DIR / "from-git")
-        environment = {"CLAUDE_SKILLS_DIR": str(claude), "AGENTS_SKILLS_DIR": str(agents)}
-        with mock.patch.dict(os.environ, environment):
-            lines = externals.versions(self.root).splitlines()
+        lines = self.skill_lines(claude, agents, "claude codex cursor")
         self.assertEqual(lines[0].split()[:2], ["SKILL", "REPOSITORY"])
         self.assertEqual(lines[1].split(), ["from-git", COMMIT[:7], "ok", "MISSING"])
         self.assertEqual(lines[2].split(), ["from-site", "3.4.0", "MISSING", "MISSING"])
+
+    def skill_lines(self, claude: Path, agents: Path, present: str) -> list[str]:
+        environment = {
+            "CLAUDE_SKILLS_DIR": str(claude),
+            "AGENTS_SKILLS_DIR": str(agents),
+            "NEO_AGENTS": present,
+        }
+        with mock.patch.dict(os.environ, environment):
+            return externals.versions(self.root).splitlines()
+
+    def test_an_absent_agent_is_shown_as_not_installed(self):
+        claude, agents = self.home / "claude", self.home / "agents"
+        claude.mkdir(parents=True)
+        (claude / "from-git").symlink_to(self.root / externals.SKILLS_DIR / "from-git")
+        lines = self.skill_lines(claude, agents, "claude")
+        self.assertEqual(cells(lines[1]), ["from-git", COMMIT[:7], "ok", "not installed"])
+        self.assertEqual(cells(lines[2]), ["from-site", "3.4.0", "MISSING", "not installed"])
+
+    def test_the_shared_directory_is_read_when_one_of_its_agents_is_present(self):
+        lines = self.skill_lines(self.home / "claude", self.home / "agents", "cursor")
+        self.assertEqual(cells(lines[1]), ["from-git", COMMIT[:7], "not installed", "MISSING"])
+
+    def test_a_name_that_is_not_an_agent_is_refused(self):
+        with self.assertRaises(SystemExit) as refusal:
+            self.skill_lines(self.home / "claude", self.home / "agents", "claude gemini")
+        self.assertIn("gemini", str(refusal.exception))
+
+    def test_the_program_of_codex_is_found_in_its_application(self):
+        tools = self.home / "tools"
+        tools.mkdir(parents=True)
+        (tools / "bash").symlink_to(shutil.which("bash"))
+        embedded = self.home / "app/Contents/Resources/codex-cli/bin/codex"
+        embedded.parent.mkdir(parents=True)
+        embedded.write_text("#!/bin/sh\n")
+        embedded.chmod(0o755)
+        environment = {"PATH": str(tools), "CODEX_APP": str(self.home / "app")}
+        with mock.patch.dict(os.environ, environment):
+            self.assertEqual(externals.agent_program("codex"), str(embedded))
+            self.assertEqual(externals.agent_program("claude"), "claude")
 
 
 class PluginsTestCase(ExternalsTestCase):
@@ -390,10 +434,30 @@ class PluginReportTest(PluginsTestCase):
             self.assertEqual(externals.codex_plugin_state("idle@market", "1.7.2"), "MISSING")
             self.assertEqual(externals.codex_plugin_state("gone@market", "1.7.2"), "MISSING")
 
-    def test_an_agent_that_is_not_installed_is_not_checked(self):
+    def test_a_state_that_cannot_be_read_is_not_checked(self):
         with mock.patch.object(externals.subprocess, "run", side_effect=FileNotFoundError):
             self.assertEqual(externals.claude_plugin_state("demo@market", "1"), "not checked")
             self.assertEqual(externals.codex_plugin_state("demo@market", "1"), "not checked")
+
+    def test_codex_is_read_with_the_program_found_for_it(self):
+        with self.cli_answers("demo@market  installed, enabled  1.7.2  /somewhere\n") as run:
+            state = externals.codex_plugin_state("demo@market", "1.7.2", "/app/bin/codex")
+        self.assertEqual(state, "ok")
+        self.assertEqual(run.call_args.args[0], ["/app/bin/codex", "plugin", "list"])
+
+    def test_the_table_shows_an_absent_agent_as_not_installed(self):
+        externals.update_plugins(self.root)
+        environment = {"NEO_AGENTS": "cursor", "CURSOR_HOME": str(self.home)}
+        unread = mock.Mock(side_effect=AssertionError("an absent agent was asked for its plugins"))
+        with (
+            mock.patch.dict(os.environ, environment),
+            mock.patch.object(externals, "claude_plugin_state", unread),
+            mock.patch.object(externals, "codex_plugin_state", unread),
+        ):
+            lines = externals.versions(self.root).splitlines()
+        self.assertEqual(
+            cells(lines[-1]), ["demo", "1.0.0", "not installed", "not installed", "MISSING"]
+        )
 
     def test_cursor_copy_states(self):
         local = self.home / "plugins/local/demo"
