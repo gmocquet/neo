@@ -203,7 +203,9 @@ It is a thin front for the Makefile, usable from anywhere:
 
 | Command        | Runs               | What it does                                                    |
 | -------------- | ------------------ | --------------------------------------------------------------- |
-| `neo update`   | `make update`      | pull the latest `main`, then reinstall everything               |
+| `neo update`   | `make update`      | install the latest release, then reinstall everything           |
+| `neo update vX.Y.Z` | `make update VERSION=vX.Y.Z` | install that release and stay on it                   |
+| `neo update latest` | `make update VERSION=latest` | follow the latest release again                       |
 | `neo sync`     | `make sync-add`    | install everything                                              |
 | `neo unsync`   | `make sync-remove` | remove everything this repository installed                     |
 | `neo version`  | `make version`     | print the release this checkout is on                           |
@@ -217,15 +219,38 @@ It is a thin front for the Makefile, usable from anywhere:
 neo update
 ```
 
-It fetches `main` over HTTPS — anonymous, so it works unattended and on a
-machine without your SSH setup — applies it as a fast-forward, then reruns
-`make sync-add`: skills follow at once through their symlinks, plugin copies are
-refreshed, hooks stay registered. The release tags come along, so `neo version`
-tells which release the machine is on, for example `v0.3.1`, or
-`v0.3.1 (+2 commits)` on a checkout that is ahead of its last release. A checkout that is on another branch or has
-local changes is left exactly as it is, and one that diverged from `main` fails
-rather than being merged. There is no background job: add `neo update` to
-whatever script you already run to update your machine.
+It fetches `main` and the release tags over HTTPS — anonymous, so it works
+unattended and on a machine without your SSH setup — brings the checkout to the
+**latest release** as a fast-forward, then reruns `make sync-add`: skills follow
+at once through their symlinks, plugin copies are refreshed, hooks stay
+registered. A commit that is merged but not released yet is not installed; a
+repository without any release follows the tip of `main`. `neo version` tells
+which release the machine is on, for example `v0.3.1`, or `v0.3.1 (+2 commits)`
+on a checkout that is ahead of its last release. A checkout that is on another
+branch or has local changes is left exactly as it is, and one that diverged
+from `main` fails rather than being merged. There is no background job: add
+`neo update` to whatever script you already run to update your machine.
+
+### Stay on a chosen release
+
+```bash
+neo update v0.3.1    # install that release and stay on it
+neo version          # v0.3.1 (pinned)
+neo update latest    # follow the latest release again
+```
+
+Asking for a version pins the checkout: it is left detached on that tag, and
+`neo update` without a version keeps it there while still reinstalling
+everything. The pin is that state of the checkout — there is no configuration
+file to keep in step. Going back to an older release only happens this way, on
+request. To install a chosen release from the start, clone its tag:
+
+```bash
+git clone --depth 1 --branch v0.3.1 https://github.com/gmocquet/neo.git ~/.neo && ~/.neo/bootstrap.sh
+```
+
+Releases up to `v0.1.3` do not know how to lift a pin: from one of them, run
+`git -C "$(neo home)" checkout main`, then `neo update`.
 
 ### Cloud sessions
 
@@ -475,6 +500,10 @@ the skills in two sets and brought Codex, Cursor, plugins and automatic
 updates in. It was written after that work, from its plan.
 
 ### Releases
+
+A release is made in two stages: the release workflow creates the tag, then
+each machine takes it with `neo update`, which installs the latest release or
+the one the machine is [pinned to](#stay-on-a-chosen-release).
 
 Every pull request merged into `main` is released automatically. The release
 reads all the commits of the pull request, computes the next

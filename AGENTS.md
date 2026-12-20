@@ -10,7 +10,9 @@
   agent's configuration (`~/.claude/settings.json`, `~/.codex/hooks.json`,
   `~/.cursor/hooks.json`), plugins go through each agent's own plugin mechanism.
   `bootstrap.sh` does it on a new machine or in a cloud session, and
-  `neo update` (`bin/neo`, a thin front for the Makefile) keeps a machine current.
+  `neo update` (`bin/neo`, a thin front for the Makefile) brings a machine to
+  the latest release, or keeps it on the one it is pinned to
+  (`neo update vX.Y.Z`).
 - Skills are split in two sets installed together: `skills/own/` holds the
   skills written here, `skills/external/` holds skills vendored from elsewhere.
   Plugins follow the same split under `plugins/own/` and `plugins/external/`,
