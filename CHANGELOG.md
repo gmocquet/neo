@@ -7,6 +7,14 @@ describes how a release is made.
 
 Changes made before `v0.0.1` are in the git history.
 
+## v0.5.0 — 2026-12-21
+
+feat(skills): add the skills of mattpocock/skills ([#39](https://github.com/gmocquet/neo/pull/39))
+
+### Features
+
+- feat(skills): add the skills of mattpocock/skills
+
 ## v0.4.0 — 2026-12-20
 
 feat(skills): review a handover five times against the session ([#38](https://github.com/gmocquet/neo/pull/38))
