@@ -42,6 +42,7 @@ neo/
 ├── bootstrap.sh      # one command for a new computer or a cloud session
 ├── bin/neo           # the `neo` command: neo update, neo sync, neo versions
 ├── bin/openspec      # the OpenSpec CLI at its pinned version
+├── licenses/         # licenses of vendored assets whose copy does not include one
 ├── openspec/         # specs of what neo must do, and the archived changes behind them
 │   ├── config.yaml     # project constraints given to every OpenSpec artifact
 │   ├── specs/          # one spec per capability — the current contract
@@ -118,7 +119,8 @@ Vendored copies of skills maintained elsewhere. Their current versions are in
 ##### Skills of `mattpocock/skills`
 
 The set [Matt Pocock](https://github.com/mattpocock/skills) promotes, under the
-MIT license; the drafts and the frozen tools of that repository are left out.
+[MIT license](licenses/mattpocock-skills.txt); the drafts and the frozen tools
+of that repository are left out.
 They cover the way from an idea to a merged change: align, specify, split into
 tickets, implement, review.
 
