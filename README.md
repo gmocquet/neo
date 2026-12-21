@@ -84,7 +84,8 @@ neo/
         └── .agents/skills/
             ├── archify/
             ├── archify-pr/
-            └── pr-writer/
+            ├── pr-writer/
+            └── …         # the 27 skills of mattpocock/skills
 ```
 
 ### Skills catalog
@@ -113,6 +114,54 @@ Vendored copies of skills maintained elsewhere. Their current versions are in
 | `archify`    | [archify.si](https://archify.si)                        | Turns requirements, Mermaid or code into architecture, workflow, sequence, data-flow, lifecycle, ERD, class, tree, timeline or waterfall diagrams, as standalone HTML with image, SVG and video export. |
 | `archify-pr` | [archify.si](https://archify.si)                        | Explains branch changes, diffs and pull requests with architecture, workflow, sequence, ERD or lifecycle diagrams. Requires `archify`. |
 | `pr-writer`  | [getsentry/skills](https://github.com/getsentry/skills) | Creates and updates GitHub pull requests (via the `gh` CLI) with consistent titles, descriptions, and issue references. |
+
+##### Skills of `mattpocock/skills`
+
+The set [Matt Pocock](https://github.com/mattpocock/skills) promotes, under the
+MIT license; the drafts and the frozen tools of that repository are left out.
+They cover the way from an idea to a merged change: align, specify, split into
+tickets, implement, review.
+
+Run by you only — type their name:
+
+| Skill | What it does |
+| ----- | ------------ |
+| `ask-matt` | Tells which of these skills or flows fits the situation. |
+| `grill-me` | Interviews you about a plan or a design until every branch of it is resolved. |
+| `grill-with-docs` | Same interview, which also writes the glossary and the ADRs of the project. |
+| `handoff` | Compacts the conversation into a handoff document for another agent. |
+| `implement` | Builds the work described by a spec or a set of tickets, with `tdd` and `code-review`. |
+| `implement-spec` | Implements a whole spec on one integration branch, running subagents over its tickets. |
+| `improve-codebase-architecture` | Scans a codebase for modules worth deepening, as an HTML report. |
+| `retro` | Suggests improvements to the agent's environment after a session. |
+| `setup-matt-pocock-skills` | Configures a repository for these skills: issue tracker, triage labels, docs layout. Run it once per repository, first. |
+| `teach` | Teaches a skill or a concept over several sessions, in the current directory. |
+| `to-questionnaire` | Turns a decision you cannot take alone into a questionnaire for the person who can. |
+| `to-spec` | Turns the conversation into a spec, published to the issue tracker. |
+| `to-tickets` | Breaks a plan or a spec into tickets that declare what blocks them. |
+| `triage` | Moves issues and external pull requests through a set of triage roles. |
+| `wait-what` | Asks the agent to explain its last message again, in plain English. |
+| `wayfinder` | Plans work too large for one session as a map of decision tickets. |
+
+Run by you, or by the agent when the task calls for it:
+
+| Skill | What it does |
+| ----- | ------------ |
+| `code-review` | Reviews the changes since a fixed point along two axes: the repository's standards and the originating spec. |
+| `codebase-design` | Vocabulary and discipline for designing deep modules. |
+| `diagnosing-bugs` | Diagnosis loop for hard bugs and performance regressions. |
+| `domain-modeling` | Builds and sharpens the domain model of a project, its glossary and its ADRs. |
+| `grilling` | The interview the `grill-*` skills are built on. |
+| `pr` | The shape of a pull request body: visual summary, evidence, merge danger. |
+| `prototype` | Builds a throwaway prototype that answers a design question. |
+| `research` | Researches a question in primary sources and writes a cited Markdown file. |
+| `tdd` | Test-driven development, one red-green-refactor slice at a time. |
+| `wizard` | Generates a bash wizard for the steps only a human can perform. |
+| `writing-for-agents` | How to write documents for agents: skills, `AGENTS.md`, `CLAUDE.md`. |
+
+In Claude Code, a user-level skill takes precedence over a bundled one of the
+same name: `/code-review` runs the skill above. The `/review` alias is the way
+to the bundled review.
 
 ### Plugins catalog
 
