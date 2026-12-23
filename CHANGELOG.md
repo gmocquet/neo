@@ -7,6 +7,14 @@ describes how a release is made.
 
 Changes made before `v0.0.1` are in the git history.
 
+## v0.5.2 — 2026-12-23
+
+chore(externals): update the external assets ([#41](https://github.com/gmocquet/neo/pull/41))
+
+### Other
+
+- chore(externals): update the external assets
+
 ## v0.5.1 — 2026-12-21
 
 docs(licenses): add the MIT license of mattpocock/skills ([#40](https://github.com/gmocquet/neo/pull/40))
