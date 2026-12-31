@@ -1,18 +1,18 @@
 {
   "skills": {
     "archify": {
-      "computedHash": "a165a9da2d3ed84b4fa51b3a15fc26540490cc249c1b0a0eafe371749ab0738e",
+      "computedHash": "75d7ac744363af840e70f379b84da05602216f2a19148014d386a9e798fdb589",
       "source": "archify.si",
       "sourceType": "well-known",
       "sourceUrl": "https://archify.si",
-      "wellKnownDigest": "sha256:556c969cc9fbf10e7a3197d1ce0591f9f627af3d2eb3a426b8f10b06e48b7ff3"
+      "wellKnownDigest": "sha256:9b2797616a07f7de2deafdb2642510af92bb0e9c3fe11ae41a471582d78facdc"
     },
     "archify-pr": {
-      "computedHash": "ec256aabfb38118271e0b66866444f77a00c014e891f4a0d6c823a0b12e6b0f3",
+      "computedHash": "de9fac0f568c8f0300d4c5eb5d470220c4a52c9e50552cb75e8364057ca79468",
       "source": "archify.si",
       "sourceType": "well-known",
       "sourceUrl": "https://archify.si",
-      "wellKnownDigest": "sha256:ed54abcadd593165c95973a05f84c6a6eab048fd8e50d53221be36aed1c50686"
+      "wellKnownDigest": "sha256:342cbb5bd4be3146fb69802ab7e3d7419ec02eaf5f3e5b94dfae5f400e42c58e"
     },
     "ask-matt": {
       "commit": "6634aff3416b6cd9cc6ac825ab68349096ff35eb",
@@ -78,8 +78,8 @@
       "sourceType": "github"
     },
     "implement": {
-      "commit": "6634aff3416b6cd9cc6ac825ab68349096ff35eb",
-      "computedHash": "abe188a500831f368a485445255512b072da7c136d9be3ff3bc20c23b6109ee8",
+      "commit": "558baad362af1352fb24c7998d758ba15ed8d581",
+      "computedHash": "1404da6071a7fbce0cc37fcb035339f9181bb421d9c5751c3d59259389e21558",
       "skillPath": "skills/engineering/implement/SKILL.md",
       "source": "mattpocock/skills",
       "sourceType": "github"
@@ -92,8 +92,8 @@
       "sourceType": "github"
     },
     "improve-codebase-architecture": {
-      "commit": "6634aff3416b6cd9cc6ac825ab68349096ff35eb",
-      "computedHash": "ba3c687d1f7e318ce14494332edac52d2ee8acc79ed5026b2772ee2fbc4212d3",
+      "commit": "558baad362af1352fb24c7998d758ba15ed8d581",
+      "computedHash": "a29257203a34853650b57382c47021713d7124401f57e8c7c7e5347a0fbd9455",
       "skillPath": "skills/engineering/improve-codebase-architecture/SKILL.md",
       "source": "mattpocock/skills",
       "sourceType": "github"
